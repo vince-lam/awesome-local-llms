@@ -2,55 +2,176 @@ name: Update repo stats
 
 on:
   schedule:
-    - cron: "0 1 * * *"   # 01:00 UTC daily  → Turso only
-    - cron: "0 6 * * 1"   # 06:00 UTC Monday → Turso + README
-  workflow_dispatch: {}    # manual trigger   → Turso + README
+    - cron: "0 1 * * *"  # Daily at 01:00 UTC, also update README on Mondays
+  workflow_dispatch: {}  # Update Turso and README
 
 permissions:
-  contents: write
+  actions: read
+  contents: read
 
 concurrency:
   group: update-stats
   cancel-in-progress: false
 
 jobs:
-  update:
+  prepare:
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     steps:
-      - name: Checkout
-        uses: actions/checkout@v4
-
-      - name: Set up Python
-        uses: actions/setup-python@v5
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
           cache: pip
           cache-dependency-path: scraper/requirements.txt
+      - run: pip install -r scraper/requirements.txt
+      - uses: actions/download-artifact@v4
+        if: github.run_attempt > 1
+        with:
+          github-token: ${{ github.token }}
+          run-id: ${{ github.run_id }}
+          pattern: stats-manifest
+          path: stats-manifest
+          merge-multiple: true
+      - name: Remember whether the original manifest was restored
+        id: restored
+        run: |
+          if test -f stats-manifest/manifest.json; then
+            echo "found=true" >> "$GITHUB_OUTPUT"
+          fi
+      - name: Pin tracked repos and UTC snapshot date
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TURSO_DATABASE_URL: ${{ secrets.TURSO_DATABASE_URL }}
+          TURSO_AUTH_TOKEN: ${{ secrets.TURSO_AUTH_TOKEN }}
+        run: |
+          started=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID" --jq .created_at)
+          python -m scraper.daily_stats prepare --run-started "$started"
+      - uses: actions/upload-artifact@v4
+        if: steps.restored.outputs.found != 'true'
+        with:
+          name: stats-manifest
+          path: stats-manifest/manifest.json
+          if-no-files-found: error
+          retention-days: 7
 
-      - name: Install dependencies
-        run: pip install -r scraper/requirements.txt
-
-      - name: Fetch metrics, update Turso (+ README on weekly/manual)
+  collect:
+    needs: prepare
+    runs-on: ubuntu-latest
+    timeout-minutes: 100
+    strategy:
+      fail-fast: false
+      max-parallel: 2
+      matrix:
+        shard: [0, 1, 2, 3]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: scraper/requirements.txt
+      - run: pip install -r scraper/requirements.txt
+      - uses: actions/download-artifact@v4
+        with:
+          github-token: ${{ github.token }}
+          run-id: ${{ github.run_id }}
+          name: stats-manifest
+          path: stats-manifest
+      - uses: actions/download-artifact@v4
+        if: github.run_attempt > 1
+        with:
+          github-token: ${{ github.token }}
+          run-id: ${{ github.run_id }}
+          pattern: stats-shard-${{ matrix.shard }}-*
+          path: stats-checkpoints
+      - name: Collect one shard
         env:
           GITHUB_API_TOKEN: ${{ secrets.STATS_GH_PAT }}
+          PYTHONUNBUFFERED: "1"
+          SHARD: ${{ matrix.shard }}
+        run: python -m scraper.daily_stats collect --shard "$SHARD"
+      - uses: actions/upload-artifact@v4
+        if: ${{ !cancelled() }}
+        with:
+          name: stats-shard-${{ matrix.shard }}-${{ github.run_attempt }}
+          path: stats-result/checkpoint.json
+          if-no-files-found: error
+          retention-days: 7
+
+  publish:
+    needs: collect
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      actions: read
+      contents: write
+    outputs:
+      snapshot-date: ${{ steps.publish.outputs.snapshot-date }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: scraper/requirements.txt
+      - run: pip install -r scraper/requirements.txt
+      - uses: actions/download-artifact@v4
+        with:
+          github-token: ${{ github.token }}
+          run-id: ${{ github.run_id }}
+          name: stats-manifest
+          path: stats-manifest
+      - uses: actions/download-artifact@v4
+        with:
+          github-token: ${{ github.token }}
+          run-id: ${{ github.run_id }}
+          pattern: stats-shard-*
+          path: stats-checkpoints
+      - name: Verify, publish and refresh website
+        id: publish
+        env:
           TURSO_DATABASE_URL: ${{ secrets.TURSO_DATABASE_URL }}
           TURSO_AUTH_TOKEN: ${{ secrets.TURSO_AUTH_TOKEN }}
           WEB_REVALIDATE_URL: ${{ vars.WEB_REVALIDATE_URL }}
           WEB_REVALIDATE_SECRET: ${{ secrets.WEB_REVALIDATE_SECRET }}
-          # Set on the weekly cron and manual triggers; unset on daily cron
-          UPDATE_README: ${{ (github.event.schedule == '0 6 * * 1' || github.event_name == 'workflow_dispatch') && 'true' || '' }}
-        run: python scraper/update_stats.py
-
-      - name: Commit and push README
-        if: github.event.schedule == '0 6 * * 1' || github.event_name == 'workflow_dispatch'
+          PYTHONUNBUFFERED: "1"
+        run: |
+          snapshot_date=$(python -c 'import json; print(json.load(open("stats-manifest/manifest.json"))["date"])')
+          echo "snapshot-date=$snapshot_date" >> "$GITHUB_OUTPUT"
+          if [ "$GITHUB_EVENT_NAME" = workflow_dispatch ] || [ "$(date -u -d "$snapshot_date" +%u)" = 1 ]; then
+            python -m scraper.daily_stats publish --readme
+          else
+            python -m scraper.daily_stats publish
+          fi
+      - name: Commit and push README if changed
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "github-actions[bot]@users.noreply.github.com"
           git add README.md
-          if git diff --staged --quiet; then
-            echo "No changes to commit."
-          else
+          if ! git diff --staged --quiet; then
             git commit -m "Update repo stats ($(date -u +'%Y-%m-%d'))"
             git pull --rebase origin "$GITHUB_REF_NAME"
             git push origin "HEAD:$GITHUB_REF_NAME"
           fi
+
+  contributors:
+    needs: publish
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: scraper/requirements.txt
+      - run: pip install -r scraper/requirements.txt
+      - name: Refresh rolling contributor counts and owner locations
+        env:
+          GITHUB_API_TOKEN: ${{ secrets.STATS_GH_PAT }}
+          TURSO_DATABASE_URL: ${{ secrets.TURSO_DATABASE_URL }}
+          TURSO_AUTH_TOKEN: ${{ secrets.TURSO_AUTH_TOKEN }}
+          SNAPSHOT_DATE: ${{ needs.publish.outputs.snapshot-date }}
+          PYTHONUNBUFFERED: "1"
+        run: python -m scraper.daily_stats contributors --run-started "$SNAPSHOT_DATE"

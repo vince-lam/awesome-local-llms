@@ -134,7 +134,10 @@ class LunaClassifierTest(unittest.TestCase):
             path = Path(directory) / "batch.json"
             api = Mock()
             api.files.create.return_value = SimpleNamespace(id="file-saved")
-            response = SimpleNamespace(status_code=401, headers={}, request=Mock())
+            response = SimpleNamespace(
+                status_code=401, headers={}, request=SimpleNamespace(headers={}),
+                history=[], next_request=None,
+            )
             api.batches.create.side_effect = AuthenticationError("Rejected", response=response, body=None)
             with self.assertRaises(AuthenticationError):
                 luna_batch.submit(api, [self.request()], path)
