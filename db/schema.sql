@@ -126,3 +126,10 @@ CREATE TABLE IF NOT EXISTS site_meta (
   key   TEXT PRIMARY KEY,
   value TEXT NOT NULL
 );
+
+-- Rolling GitHub contributor lookups. Created on first use for existing databases.
+CREATE TABLE IF NOT EXISTS contributor_refresh (
+    full_name TEXT PRIMARY KEY,
+    count INTEGER,
+    attempted_date TEXT NOT NULL
+);

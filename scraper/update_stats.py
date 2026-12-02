@@ -24,7 +24,6 @@ import os
 import re
 import sys
 import time
-from concurrent.futures import ThreadPoolExecutor, as_completed
 from datetime import date, datetime, timezone
 from typing import Dict, List, Optional
 
@@ -40,7 +39,11 @@ except ImportError:
     _pycountry = None  # type: ignore[assignment]
 
 GRAPHQL_URL = "https://api.github.com/graphql"
-BATCH_SIZE = 50
+BATCH_SIZE = 25
+
+
+class GitHubRateLimited(RuntimeError):
+    """Stop the current collection pass without losing completed batches."""
 
 SCRIPT_DIR = os.path.dirname(os.path.abspath(__file__))
 DATA_DIR = os.path.join(SCRIPT_DIR, "data")
@@ -441,8 +444,10 @@ def write_snapshots_to_db(
     db: TursoClient,
     df: pd.DataFrame,
     contributor_counts: Dict[str, int],
+    *,
+    snapshot_date: str | None = None,
 ) -> None:
-    today = date.today().isoformat()
+    today = snapshot_date or date.today().isoformat()
     desc_stmts, snap_stmts = [], []
 
     for _, row in df.iterrows():
@@ -497,13 +502,8 @@ def _fetch_one_contributor_count(
             params={"per_page": 1, "anon": 1},
             timeout=15,
         )
-        # Sleep if rate limit is low
-        remaining = int(resp.headers.get("X-RateLimit-Remaining", 1000))
-        if remaining < 100:
-            reset = int(resp.headers.get("X-RateLimit-Reset", time.time() + 60))
-            wait = max(0, reset - time.time()) + 5
-            print(f"  Rate limit low ({remaining}) — sleeping {wait:.0f}s")
-            time.sleep(wait)
+        if resp.status_code in (403, 429) or int(resp.headers.get("X-RateLimit-Remaining", 1000)) < 100:
+            raise GitHubRateLimited("Contributor API limit reached")
 
         # 204 means the repo is genuinely empty, so zero is the real count.
         # 404 (renamed, deleted, or gone private) tells us nothing about the
@@ -519,36 +519,32 @@ def _fetch_one_contributor_count(
             return full_name, int(m.group(1))
         body = resp.json()
         return full_name, len(body) if isinstance(body, list) else 0
-    except Exception as exc:
+    except GitHubRateLimited:
+        raise
+    except (requests.RequestException, ValueError) as exc:
         print(f"  contributor error {full_name}: {exc}")
         return full_name, None
 
 
-def fetch_all_contributor_counts(
-    session: requests.Session,
-    full_names: List[str],
-    workers: int = 4,
-) -> Dict[str, int]:
-    print(f"\nFetching contributor counts for {len(full_names)} repos ({workers} workers)...")
-    counts: Dict[str, int] = {}
-    done = 0
-    total = len(full_names)
+_CREATE_CONTRIBUTOR_CACHE = """
+CREATE TABLE IF NOT EXISTS contributor_refresh (
+    full_name TEXT PRIMARY KEY,
+    count INTEGER,
+    attempted_date TEXT NOT NULL
+)
+"""
 
-    with ThreadPoolExecutor(max_workers=workers) as pool:
-        futures = {
-            pool.submit(_fetch_one_contributor_count, session, fn): fn
-            for fn in full_names
-        }
-        for fut in as_completed(futures):
-            fn, count = fut.result()
-            if count is not None:
-                counts[fn] = count
-            done += 1
-            if done % 200 == 0 or done == total:
-                print(f"  {done}/{total} contributor counts fetched")
 
-    print(f"  Done — got counts for {len(counts)}/{total} repos")
-    return counts
+def load_contributor_counts(db: TursoClient) -> Dict[str, int]:
+    db.execute(_CREATE_CONTRIBUTOR_CACHE)
+    return dict(db.query("""
+        SELECT r.full_name, COALESCE(c.count, r.latest_contributors, (
+            SELECT s.contributors FROM snapshots s
+            WHERE s.repo_id = r.id AND s.contributors IS NOT NULL
+            ORDER BY s.scraped_date DESC LIMIT 1
+        ))
+        FROM repos r LEFT JOIN contributor_refresh c ON c.full_name = r.full_name
+    """))
 
 
 # ---------------------------------------------------------------------------
@@ -604,12 +600,12 @@ def make_session(token: str) -> requests.Session:
         "Content-Type": "application/json",
     })
     retry = Retry(
-        total=3,
+        total=1,
         backoff_factor=2,
         backoff_max=5,
         status_forcelist=[500, 502, 503, 504],
         allowed_methods=["POST"],
-        respect_retry_after_header=True,
+        respect_retry_after_header=False,
     )
     session.mount("https://", HTTPAdapter(max_retries=retry))
     return session
@@ -650,13 +646,7 @@ def fetch_batch(
         return None
 
     if resp.status_code in (403, 429):
-        reset = int(resp.headers.get("X-RateLimit-Reset", time.time() + 60))
-        wait = max(0, reset - time.time()) + 5
-        print(f"  Rate limited — sleeping {wait:.0f}s")
-        time.sleep(wait)
-        resp = _post(session, query)
-        if resp is None:
-            return None
+        raise GitHubRateLimited(f"GraphQL returned HTTP {resp.status_code}")
 
     if not resp.ok:
         print(f"  HTTP {resp.status_code} — queuing for retry")
@@ -667,10 +657,23 @@ def fetch_batch(
     except requests.exceptions.JSONDecodeError:
         print(f"  Empty/invalid JSON response (status {resp.status_code}) — queuing for retry")
         return None
-    for err in payload.get("errors", []):
-        print(f"  GraphQL error: {err.get('message', err)}")
-
+    errors = payload.get("errors") or []
+    for error in errors:
+        print(f"  GraphQL error: {error.get('message', error)}")
+        if error.get("type") == "RATE_LIMITED":
+            raise GitHubRateLimited("GraphQL rate limit reached")
+    # Only a repository-level NOT_FOUND is a verified omission. Partial errors
+    # and missing aliases must go through retries and the publication gate.
+    missing = {f"r{i}" for i in range(len(batch))}
+    confirmed_missing = {
+        error["path"][0] for error in errors
+        if error.get("type") == "NOT_FOUND" and len(error.get("path") or []) == 1
+    }
     data = payload.get("data") or {}
+    if any(error.get("type") != "NOT_FOUND" or len(error.get("path") or []) != 1 for error in errors):
+        return None
+    if any(data.get(alias) is None and alias not in confirmed_missing for alias in missing):
+        return None
     rows = []
 
     for i, entry in enumerate(batch):
@@ -745,13 +748,6 @@ def fetch_batch(
         print(f"  ok: {repo} ({row['Stars']:,} ★)")
         rows.append(row)
 
-    remaining = int(resp.headers.get("X-RateLimit-Remaining", 100))
-    if remaining < 20:
-        reset = int(resp.headers.get("X-RateLimit-Reset", time.time() + 60))
-        wait = max(0, reset - time.time()) + 5
-        print(f"  Rate limit low ({remaining} left) — sleeping {wait:.0f}s")
-        time.sleep(wait)
-
     return rows
 
 
@@ -764,67 +760,15 @@ def fetch_all(
     entries: List[Dict],
     taxonomy: Dict[str, Dict],
 ) -> pd.DataFrame:
-    # Reverse so low-star repos are processed first; high-star repos land at the
-    # end and benefit from any mid-run recovery from GitHub 502 storms.
-    ordered = list(reversed(entries))
-    batches = [ordered[i: i + BATCH_SIZE] for i in range(0, len(ordered), BATCH_SIZE)]
-    total = len(batches)
-    rows: List[Dict] = []
-    failed: List[List[Dict]] = []
-
-    for idx, batch in enumerate(batches, 1):
-        names = ", ".join(e["repo"].split("/")[1] for e in batch[:3])
-        suffix = "..." if len(batch) > 3 else ""
-        print(f"\n[Batch {idx}/{total}] {names}{suffix}")
-        result = fetch_batch(session, batch, taxonomy)
+    rows = []
+    for offset in range(0, len(entries), BATCH_SIZE):
+        result = fetch_batch(session, entries[offset:offset + BATCH_SIZE], taxonomy)
         if result is None:
-            failed.append(batch)
-        else:
-            rows.extend(result)
-        if idx < total:
-            time.sleep(0.5)
-
-    for attempt in range(1, 3):
-        if not failed:
-            break
-        print(f"\n{len(failed)} batch(es) failed — waiting 5 min then retrying (attempt {attempt}/2)...")
-        time.sleep(300)
-        still_failed = []
-        for batch in failed:
-            names = ", ".join(e["repo"].split("/")[1] for e in batch[:3])
-            print(f"\n[Retry {attempt}] {names}...")
-            result = fetch_batch(session, batch, taxonomy)
-            if result is None:
-                still_failed.append(batch)
-                print(f"  Still failing")
-            else:
-                rows.extend(result)
-            time.sleep(0.5)
-        failed = still_failed
-
-    if failed:
-        # Retry each repo individually so transient 502s don't strand an
-        # entire batch — only truly broken repos end up skipped.
-        individual_failed: List[Dict] = [e for batch in failed for e in batch]
-        print(f"\n{len(individual_failed)} repos from failed batches — retrying individually...")
-        still_individual_failed: List[Dict] = []
-        for entry in individual_failed:
-            result = fetch_batch(session, [entry], taxonomy)
-            if result is None:
-                print(f"  permanently skipped: {entry['repo']}")
-                still_individual_failed.append(entry)
-            else:
-                rows.extend(result)
-            time.sleep(0.5)
-        if still_individual_failed:
-            print(f"  {len(still_individual_failed)} repo(s) permanently skipped after individual retry")
-
+            raise RuntimeError("Batch failed. Use the checkpointed daily workflow to resume.")
+        rows.extend(result)
     if not rows:
-        sys.exit("Error: no repository data fetched.")
-
-    df = pd.DataFrame(rows).drop_duplicates(subset=["_requested_repo"])
-    df = df.sort_values(by="_stars", ascending=False).reset_index(drop=True)
-    return df
+        raise RuntimeError("No repository data fetched")
+    return pd.DataFrame(rows).sort_values(by="_stars", ascending=False).reset_index(drop=True)
 
 
 # ---------------------------------------------------------------------------
@@ -1055,56 +999,42 @@ def _location_to_country(location: str) -> Optional[str]:
     return None
 
 
-def owner_country_pass(db: TursoClient, session: requests.Session) -> None:
-    owners = db.query(
-        "SELECT DISTINCT owner, owner_type FROM repos WHERE owner_country IS NULL"
-    )
-    if not owners:
-        print("Owner country: all repos already have data — nothing to fetch")
-        return
-
-    print(f"\nOwner country: fetching locations for {len(owners)} owners")
-    update_stmts: list = []
-
-    for i, (owner, owner_type) in enumerate(owners, 1):
+def owner_country_pass(
+    db: TursoClient, session: requests.Session, *, limit: int = 100, budget: int = 120
+) -> None:
+    owners = db.query("""
+        SELECT owner, MAX(owner_type) FROM repos WHERE owner_country IS NULL
+        GROUP BY owner ORDER BY owner LIMIT ?
+    """, [limit])
+    deadline = time.monotonic() + budget
+    updates = []
+    for owner, owner_type in owners:
+        if time.monotonic() >= deadline:
+            break
         endpoint = "orgs" if owner_type == "Organization" else "users"
-        url = f"https://api.github.com/{endpoint}/{owner}"
         try:
-            resp = session.get(url, timeout=15)
-        except requests.RequestException as e:
-            print(f"  [{i}/{len(owners)}] {owner}: network error — {e}")
-            update_stmts.append(("UPDATE repos SET owner_country = ? WHERE owner = ?", ["", owner]))
-            continue
-
-        if resp.status_code in (403, 429):
-            reset = int(resp.headers.get("X-RateLimit-Reset", time.time() + 60))
-            wait = max(0, reset - time.time()) + 5
-            print(f"    rate limited — sleeping {wait:.0f}s")
-            time.sleep(wait)
-            try:
-                resp = session.get(url, timeout=15)
-            except requests.RequestException:
-                update_stmts.append(("UPDATE repos SET owner_country = ? WHERE owner = ?", ["", owner]))
+            response = session.get(f"https://api.github.com/{endpoint}/{owner}", timeout=15)
+            if response.status_code in (403, 429):
+                print("Stopping owner country lookup: GitHub limit reached")
+                break
+            if response.status_code == 404:
+                country = ""
+            elif response.ok:
+                country = _location_to_country((response.json().get("location") or "").strip())
+            else:
                 continue
-
-        if not resp.ok:
-            print(f"  [{i}/{len(owners)}] {owner}: HTTP {resp.status_code} — skipping")
-            update_stmts.append(("UPDATE repos SET owner_country = ? WHERE owner = ?", ["", owner]))
-        else:
-            location = (resp.json().get("location") or "").strip()
-            country = _location_to_country(location)
-            status = f"→ {country}" if country else f"no match ({location!r})"
-            print(f"  [{i}/{len(owners)}] {owner}: {location!r} {status}")
-            update_stmts.append(("UPDATE repos SET owner_country = ? WHERE owner = ?", [country or "", owner]))
-
-        if len(update_stmts) >= 50:
-            db.executemany(update_stmts)
-            update_stmts = []
+            updates.append((
+                "UPDATE repos SET owner_country = ? WHERE owner = ? AND owner_country IS NULL",
+                [country or "", owner],
+            ))
+        except (requests.RequestException, ValueError) as exc:
+            print(f"Owner country lookup failed for {owner}: {exc}")
+        if len(updates) >= 25:
+            db.executemany(updates)
+            updates = []
         time.sleep(0.1)
-
-    if update_stmts:
-        db.executemany(update_stmts)
-    print(f"Owner country: processed {len(owners)} owners")
+    if updates:
+        db.executemany(updates)
 
 
 def invalidate_website_cache() -> None:
@@ -1158,14 +1088,15 @@ def main() -> None:
 
     df = fetch_all(session, entries, taxonomy)
 
+    if len(df) / len(entries) < 0.99:
+        raise RuntimeError("Repository coverage below 99%; skipping publication")
     df = reconcile_repository_names(db, df)
-    contributor_counts = fetch_all_contributor_counts(
-        session, [f"{r['Owner']}/{r['Repository Name']}" for _, r in df.iterrows()]
-    )
+    contributor_counts = load_contributor_counts(db)
 
     write_snapshots_to_db(db, df, contributor_counts)
     refresh_denormalized_columns(db)
     record_stats_updated_at(db)
+    invalidate_website_cache()
     df = attach_growth_metrics(db, df)
     owner_country_pass(db, session)
 
@@ -1179,8 +1110,6 @@ def main() -> None:
         update_readme(build_markdown_table(df))
     else:
         print("Skipping README update (daily CI run)")
-
-    invalidate_website_cache()
 
     mins, secs = divmod(time.time() - start, 60)
     print(f"\nDone: {len(df)} repos in {int(mins)}m {int(secs)}s")
