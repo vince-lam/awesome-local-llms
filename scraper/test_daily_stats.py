@@ -56,13 +56,29 @@ class CheckpointTest(unittest.TestCase):
         name = next(iter(checkpoint["results"]))
         checkpoint["results"][name] = None
         daily.save_json(path, checkpoint)
+        self.assertEqual(len(daily.verified_rows(self.manifest, self.path)), 79)
+        for name in list(checkpoint["results"])[:9]:
+            checkpoint["results"][name] = None
+        daily.save_json(path, checkpoint)
         with patch.object(daily, "open_db") as db:
-            with self.assertRaisesRegex(RuntimeError, "coverage"):
+            with self.assertRaisesRegex(RuntimeError, "reported unavailable"):
                 daily.publish(self.manifest, self.path)
             db.assert_not_called()
         del checkpoint["results"][name]
         daily.save_json(path, checkpoint)
         with self.assertRaisesRegex(RuntimeError, "incomplete"):
+            daily.verified_rows(self.manifest, self.path)
+
+    def test_unresolved_requests_still_count_against_global_coverage(self):
+        self.manifest["entries"] = [{"repo": f"a/repo-{i}"} for i in range(400)]
+        for shard in range(daily.SHARD_COUNT):
+            entries = daily.shard_entries(self.manifest, shard)
+            results = {e["repo"]: row(e["repo"]) for e in entries[2:]}
+            results[entries[2]["repo"]] = None
+            daily.save_json(self.path / f"stats-shard-{shard}-1/checkpoint.json", {
+                "manifest": daily.manifest_digest(self.manifest), "shard": shard, "results": results,
+            })
+        with self.assertRaisesRegex(RuntimeError, "coverage"):
             daily.verified_rows(self.manifest, self.path)
 
     def test_publication_keeps_summary_and_freshness_together(self):
