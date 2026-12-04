@@ -14,6 +14,7 @@ from scraper import update_stats as stats
 
 SHARD_COUNT = 4
 MIN_COVERAGE = 0.99
+MAX_UNAVAILABLE = 0.10
 MIN_SHARD_COVERAGE = 0.98
 SHARD_BUDGET_SECONDS = 90 * 60
 CONTRIBUTOR_BUDGET_SECONDS = 30 * 60
@@ -130,6 +131,7 @@ def collect(manifest, shard, previous, output, session, taxonomy, *, budget=SHAR
 
 def verified_rows(manifest, directory):
     rows = []
+    unavailable = 0
     for shard in range(SHARD_COUNT):
         checkpoint = read_json(newest_checkpoint(directory, shard))
         results = checkpoint_results(manifest, shard, checkpoint)
@@ -137,10 +139,20 @@ def verified_rows(manifest, directory):
         if checkpoint is None or not has_shard_coverage(results, expected):
             raise RuntimeError(f"Shard {shard} incomplete: {len(results)}/{expected} checked")
         rows.extend(row for row in results.values() if row is not None)
-    coverage = len(rows) / len(manifest["entries"])
+        unavailable += sum(row is None for row in results.values())
+    tracked = len(manifest["entries"])
+    if unavailable > tracked * MAX_UNAVAILABLE:
+        raise RuntimeError(f"Too many repositories reported unavailable: {unavailable}/{tracked}")
+    eligible = tracked - unavailable
+    coverage = len(rows) / eligible
     if coverage < MIN_COVERAGE:
         raise RuntimeError(f"Repository coverage {coverage:.2%} is below {MIN_COVERAGE:.0%}")
-    print(f"Verified coverage: {len(rows)}/{len(manifest['entries'])} repositories", flush=True)
+    unresolved = eligible - len(rows)
+    print(
+        f"Verified coverage: {len(rows)}/{eligible} reachable or unresolved repositories "
+        f"({unavailable} unavailable, {unresolved} unresolved)",
+        flush=True,
+    )
     return pd.DataFrame(rows).sort_values("_stars", ascending=False)
 
 

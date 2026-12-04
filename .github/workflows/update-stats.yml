@@ -3,7 +3,12 @@ name: Update repo stats
 on:
   schedule:
     - cron: "0 1 * * *"  # Daily at 01:00 UTC, also update README on Mondays
-  workflow_dispatch: {}  # Update Turso and README
+  workflow_dispatch:
+    inputs:
+      publish_run_id:
+        description: "Optional completed main run whose saved shards should be published"
+        required: false
+        type: string
 
 permissions:
   actions: read
@@ -15,6 +20,7 @@ concurrency:
 
 jobs:
   prepare:
+    if: ${{ !inputs.publish_run_id }}
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
@@ -101,6 +107,7 @@ jobs:
 
   publish:
     needs: collect
+    if: ${{ !cancelled() && (needs.collect.result == 'success' || inputs.publish_run_id) }}
     runs-on: ubuntu-latest
     timeout-minutes: 30
     permissions:
@@ -116,16 +123,37 @@ jobs:
           cache: pip
           cache-dependency-path: scraper/requirements.txt
       - run: pip install -r scraper/requirements.txt
+      - name: Select and validate checkpoint source
+        id: source
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPLAY_ID: ${{ inputs.publish_run_id }}
+        run: |
+          if [ -z "$REPLAY_ID" ]; then
+            echo "id=$GITHUB_RUN_ID" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          if [[ ! "$REPLAY_ID" =~ ^[0-9]+$ ]]; then
+            echo "Expected a numeric run ID" >&2
+            exit 1
+          fi
+          gh api "repos/$GITHUB_REPOSITORY/actions/runs/$REPLAY_ID" \
+            | jq -e --arg repo "$GITHUB_REPOSITORY" '
+              .status == "completed" and .head_branch == "main"
+              and .head_repository.full_name == $repo
+              and .path == ".github/workflows/update-stats.yml"
+            ' > /dev/null
+          echo "id=$REPLAY_ID" >> "$GITHUB_OUTPUT"
       - uses: actions/download-artifact@v4
         with:
           github-token: ${{ github.token }}
-          run-id: ${{ github.run_id }}
+          run-id: ${{ steps.source.outputs.id }}
           name: stats-manifest
           path: stats-manifest
       - uses: actions/download-artifact@v4
         with:
           github-token: ${{ github.token }}
-          run-id: ${{ github.run_id }}
+          run-id: ${{ steps.source.outputs.id }}
           pattern: stats-shard-*
           path: stats-checkpoints
       - name: Verify, publish and refresh website
@@ -139,7 +167,7 @@ jobs:
         run: |
           snapshot_date=$(python -c 'import json; print(json.load(open("stats-manifest/manifest.json"))["date"])')
           echo "snapshot-date=$snapshot_date" >> "$GITHUB_OUTPUT"
-          if [ "$GITHUB_EVENT_NAME" = workflow_dispatch ] || [ "$(date -u -d "$snapshot_date" +%u)" = 1 ]; then
+          if [ "$GITHUB_REF_NAME" = main ] && { [ "$GITHUB_EVENT_NAME" = workflow_dispatch ] || [ "$(date -u -d "$snapshot_date" +%u)" = 1 ]; }; then
             python -m scraper.daily_stats publish --readme
           else
             python -m scraper.daily_stats publish
@@ -157,6 +185,7 @@ jobs:
 
   contributors:
     needs: publish
+    if: ${{ !cancelled() && needs.publish.result == 'success' }}
     runs-on: ubuntu-latest
     timeout-minutes: 40
     steps:
