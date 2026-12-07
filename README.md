@@ -64,7 +64,7 @@ This started in 2024 as a markdown list of local LLM tools that I edited by hand
 
 These generated rankings combine the 20 most-starred active projects, the 20 largest seven-day movers outside that group, and up to three more movers from each category. Each project appears once. For the complete daily index, search, filters, and longer growth windows, use [llmrepos.com](https://llmrepos.com/?utm_source=github&utm_medium=readme&utm_campaign=readme_funnel).
 
-*Last Updated: 16/11/2026*
+*Last Updated: 07/12/2026*
 
 <!-- BEGIN_TABLE -->
 ## Established leaders
@@ -73,26 +73,26 @@ The 20 most-starred active projects.
 
 |  # | Repo  |  Stars | 7d growth  | Category  | About  |
 |----------|----------|----------|----------|----------|----------|
-|  1 | [rea](https://github.com/morluto/rea)  | 463,450 | +17,482 (+3.9%) | AI Engineering | Reverse engineer anything with agents, from app behavior down to native binaries.  |
-|  2 | [openclaw](https://github.com/openclaw/openclaw)  | 394,585 | +351 (+0.1%)  | Applications  | The AI that really does things. Any OS. Any Platform. The lobster way. 🦞  |
-|  3 | [skills](https://github.com/mattpocock/skills)  | 325,813 | +6,351 (+2.0%)  | AI Engineering | Skills for Real Engineers. Straight from my .agents directory.  |
-|  4 | [superpowers](https://github.com/obra/superpowers)  | 318,585 | +3,623 (+1.2%)  | AI Engineering | An agentic skills framework & software development methodology that works.  |
-|  5 | [ECC](https://github.com/affaan-m/ECC)  | 304,424 | +4,326 (+1.4%)  | AI Engineering | The agent harness performance optimization system. Skills, instincts, memory, security, and research-first development for Claude Code, Codex, Opencode, Cursor and beyond.  |
-|  6 | [deepseek-harness](https://github.com/deepseek-ai/deepseek-harness) | 282,209 | +4,954 (+1.8%)  | AI Engineering | DeepSeek Harness: Everything is a Plugin.  |
-|  7 | [hermes-agent](https://github.com/NousResearch/hermes-agent)  | 263,858 | +1,855 (+0.7%)  | AI Engineering | The agent that grows with you  |
-|  8 | [opencode](https://github.com/anomalyco/opencode)  | 227,264 | +1,638 (+0.7%)  | Applications  | The open source coding agent.  |
-|  9 | [n8n](https://github.com/n8n-io/n8n)  | 210,616 | +698 (+0.3%)  | AI Engineering | Fair-code workflow automation platform with native AI capabilities. Combine visual building with custom code, self-host or cloud, 400+ integrations.  |
-|  10 | [firecrawl](https://github.com/firecrawl/firecrawl)  | 202,294 | +2,236 (+1.1%)  | AI Engineering | Supercharge your AI agents with data from the web and beyond. Building the library for superintelligence. 🔥  |
-|  11 | [skills](https://github.com/anthropics/skills)  | 195,871 | +5,272 (+2.8%)  | AI Engineering | Public repository for Agent Skills  |
-|  12 | [markitdown](https://github.com/microsoft/markitdown)  | 195,730 | +1,150 (+0.6%)  | AI Engineering | Python tool for converting files and office documents to Markdown.  |
-|  13 | [ponytail](https://github.com/DietrichGebert/ponytail)  | 192,012 | +4,517 (+2.4%)  | AI Engineering | Makes your AI agent think like the laziest senior dev in the room. The best code is the code you never wrote.  |
-|  14 | [AutoGPT](https://github.com/Significant-Gravitas/AutoGPT)  | 188,060 | +88 (+0.0%)  | Applications  | AutoGPT is the vision of accessible AI for everyone, to use and to build on. Our mission is to provide the tools, so that you can focus on what matters.  |
-|  15 | [ollama](https://github.com/ollama/ollama)  | 187,236 | +812 (+0.4%)  | Infrastructure | Get up and running with Kimi, GLM, MiniMax, DeepSeek, gpt-oss, Qwen, Gemma and other models.  |
-|  16 | [prompts.chat](https://github.com/f/prompts.chat)  | 177,658 | +941 (+0.5%)  | AI Engineering | f.k.a. Awesome ChatGPT Prompts. Share, discover, and collect prompts from the community. Free and open source — self-host for your organization with complete privacy.  |
-|  17 | [transformers](https://github.com/huggingface/transformers)  | 169,037 | +347 (+0.2%)  | Infrastructure | 🤗 Transformers: the model-definition framework for state-of-the-art machine learning models in text, vision, audio, and multimodal models, for both inference and training.  |
-|  18 | [agency-agents](https://github.com/msitarzewski/agency-agents)  | 168,752 | +1,280 (+0.8%)  | AI Engineering | A complete AI agency at your fingertips - From frontend wizards to Reddit community ninjas, from whimsy injectors to reality checkers. Each agent is a specialized expert with personality, processes, and proven deliverables. |
-|  19 | [dify](https://github.com/langgenius/dify)  | 161,282 | +512 (+0.3%)  | AI Engineering | Build Agentic workflows, RAG pipelines, with rich AI model and tool support on one collaborative workspace. Deploy on cloud, VPC, or self-hosted, so teams move from prototype to production without rebuilding the stack.  |
-|  20 | [open-webui](https://github.com/open-webui/open-webui)  | 158,826 | +615 (+0.4%)  | AI Engineering | User-friendly AI Interface (Supports Ollama, OpenAI API, ...)  |
+|  1 | [rea](https://github.com/morluto/rea)  | 491,895 | +7,895 (+1.6%)  | AI Engineering | Reverse engineer anything, Reimagine everything. RE anything from app behavior down to native binaries. Discord: https://discord.gg/reatools  |
+|  2 | [openclaw](https://github.com/openclaw/openclaw)  | 395,756 | +298 (+0.1%)  | Applications  | The AI that really does things. Any OS. Any Platform. The lobster way. 🦞  |
+|  3 | [skills](https://github.com/mattpocock/skills)  | 341,579 | +5,596 (+1.7%)  | AI Engineering | Skills for Real Engineers. Straight from my .agents directory.  |
+|  4 | [superpowers](https://github.com/obra/superpowers)  | 334,157 | +3,873 (+1.2%)  | AI Engineering | An agentic skills framework & software development methodology that works.  |
+|  5 | [ECC](https://github.com/affaan-m/ECC)  | 317,912 | +4,623 (+1.5%)  | AI Engineering | The agent harness performance optimization system. Skills, instincts, memory, security, and research-first development for Claude Code, Codex, Opencode, Cursor and beyond.  |
+|  6 | [deepseek-harness](https://github.com/deepseek-ai/deepseek-harness) | 291,762 | +2,712 (+0.9%)  | AI Engineering | DeepSeek Harness: Everything is a Plugin.  |
+|  7 | [hermes-agent](https://github.com/NousResearch/hermes-agent)  | 268,875 | +1,722 (+0.6%)  | AI Engineering | The agent that grows with you  |
+|  8 | [opencode](https://github.com/anomalyco/opencode)  | 231,512 | +1,385 (+0.6%)  | Applications  | The open source coding agent.  |
+|  9 | [firecrawl](https://github.com/firecrawl/firecrawl)  | 217,761 | +4,405 (+2.1%)  | AI Engineering | Firecrawl is the knowledge infrastructure to make your agents smarter. It connects your agents to the web, and to Alexandria, our library of everything else.  |
+|  10 | [n8n](https://github.com/n8n-io/n8n)  | 213,384 | +832 (+0.4%)  | AI Engineering | Fair-code workflow automation platform with native AI capabilities. Combine visual building with custom code, self-host or cloud, 400+ integrations.  |
+|  11 | [ponytail](https://github.com/DietrichGebert/ponytail)  | 206,220 | +4,358 (+2.2%)  | AI Engineering | Makes your AI agent think like the laziest senior dev in the room. The best code is the code you never wrote.  |
+|  12 | [skills](https://github.com/anthropics/skills)  | 205,314 | +2,761 (+1.4%)  | AI Engineering | Public repository for Agent Skills  |
+|  13 | [markitdown](https://github.com/microsoft/markitdown)  | 200,175 | +1,102 (+0.6%)  | AI Engineering | Python tool for converting files and office documents to Markdown.  |
+|  14 | [ollama](https://github.com/ollama/ollama)  | 189,433 | +856 (+0.5%)  | Infrastructure | Get up and running with Inkling, Kimi, GLM, MiniMax, DeepSeek, gpt-oss, Qwen, Gemma and other models.  |
+|  15 | [AutoGPT](https://github.com/Significant-Gravitas/AutoGPT)  | 188,327 | +97 (+0.1%)  | Applications  | AutoGPT gives you a team of AI experts for research, content, sales, and operations. Use the managed platform or self-host with your own infrastructure and model access.  |
+|  16 | [prompts.chat](https://github.com/f/prompts.chat)  | 179,396 | +467 (+0.3%)  | AI Engineering | f.k.a. Awesome ChatGPT Prompts. Share, discover, and collect prompts from the community. Free and open source — self-host for your organization with complete privacy.  |
+|  17 | [agency-agents](https://github.com/msitarzewski/agency-agents)  | 173,451 | +1,389 (+0.8%)  | AI Engineering | A complete AI agency at your fingertips - From frontend wizards to Reddit community ninjas, from whimsy injectors to reality checkers. Each agent is a specialized expert with personality, processes, and proven deliverables. |
+|  18 | [transformers](https://github.com/huggingface/transformers)  | 169,723 | +302 (+0.2%)  | Infrastructure | 🤗 Transformers: the model-definition framework for state-of-the-art machine learning models in text, vision, audio, and multimodal models, for both inference and training.  |
+|  19 | [dify](https://github.com/langgenius/dify)  | 162,563 | +410 (+0.3%)  | AI Engineering | Build Agentic workflows, RAG pipelines, with rich AI model and tool support on one collaborative workspace. Deploy on cloud, VPC, or self-hosted, so teams move from prototype to production without rebuilding the stack.  |
+|  20 | [orca](https://github.com/stablyai/orca)  | 161,784 | +15,315 (+10.5%) | AI Engineering | Orca lets you run a fleet of bots with your own subscription (e.g. Claude Code, Grok, Agy, Codex). Available on desktop, mobile and remote runtime.  |
 
 ## Trending this week
 
@@ -100,26 +100,26 @@ The 20 largest seven-day star gains, excluding established leaders.
 
 |  # | Repo  |  Stars | 7d growth  | Category  | About  |
 |----------|----------|----------|----------|----------|----------|
-|  1 | [dsh-our-free-model](https://github.com/Ebony-Vinyl/dsh-our-free-model)  |  77,063 | +9,885 (+14.7%) | AI Engineering | 在 dsh 里装上这个插件即可，无需登录、注册或填 API Key，就能使用包括 DeepSeek V4.1 Flash、Kimi K3 在内的前沿模型——完全免费，不限量。 All you do is install this plugin in dsh: no login, no sign-up, no API key — the frontier models are just there, DeepSeek V4.1 Flash and Kimi K3 among them. Completely free, with no usage cap.  |
-|  2 | [dsh-Go](https://github.com/ccch1mneyyy/dsh-Go)  |  24,537 | +7,214 (+41.6%) | Applications  | dsh-go — DeepSeek Harness 装进口袋：手机本机运行，也能遥控你的电脑。  |
-|  3 | [orca](https://github.com/stablyai/orca)  | 126,598 | +6,401 (+5.3%)  | AI Engineering | Orca lets you run a fleet of coding agents (e.g. Claude Code, Codex) with your own subscription. Available on desktop, mobile and remote runtime.  |
-|  4 | [VoiceStudio](https://github.com/debpalash/VoiceStudio)  | 111,746 | +5,975 (+5.6%)  | Applications  | VoiceStudio is the open-source, fully-local ElevenLabs alternative — voice cloning, voice design, video dubbing, dictation, transcription & audiobook creation in 646 languages.  |
-|  5 | [univer](https://github.com/dream-num/univer)  |  27,536 | +4,599 (+20.1%) | AI Engineering | Build your own AI office with Univer Office SDK. Bring editing, calculation, collaboration, and file processing into your product for people and AI agents. Built on an extensible open-source core.  |
-|  6 | [impeccable](https://github.com/pbakaus/impeccable)  | 111,175 | +4,555 (+4.3%)  | AI Engineering | The design vocabulary for your coding agent. Steer with polish and bolder, review with critique and audit, catch AI slop before it ships.  |
-|  7 | [magpie](https://github.com/yetone/magpie)  |  37,493 | +4,492 (+13.6%) | Applications  | Every agent's model. One place. Codex on DeepSeek, Claude Code on Kimi, from the menu bar.  |
-|  8 | [agent-desktop](https://github.com/vercel-labs/agent-desktop)  |  24,508 | +4,359 (+21.6%) | AI Engineering | Computer use CLI for AI agents  |
-|  9 | [taste-skill](https://github.com/Leonxlnx/taste-skill)  | 116,732 | +4,339 (+3.9%)  | AI Engineering | Agent skills that give coding agents taste: art direction, reference images and a browser check instead of generic AI pages  |
-|  10 | [rea-video](https://github.com/JuneYaooo/rea-video)  |  9,543 | +4,310 (+82.4%) | AI Engineering | Reverse-engineer any video, shot by shot: filmed, AI-generated or coded, and how to remake it. Breakdowns in the open VIDEO.md format. 逆向一切视频，逐个镜头看是拍的、AI 生成的还是代码做的，再告诉你怎么复刻；拆解结果按 VIDEO.md 格式输出。  |
-|  11 | [elephant-goldfish-model](https://github.com/google/elephant-goldfish-model) |  20,169 | +4,115 (+25.6%) | AI Engineering | Open-source plugin for designing and reviewing software with agents  |
-|  12 | [daily_stock_analysis](https://github.com/ZhuLinsen/daily_stock_analysis)  |  72,761 | +4,094 (+6.0%)  | AI Engineering | LLM 驱动的多市场股票智能分析系统：多源行情、实时新闻、决策看板与自动推送，支持零成本定时运行。 LLM-powered multi-market stock analysis system with multi-source market data, real-time news, decision dashboard, automated notifications, and cost-free scheduled runs.  |
-|  13 | [graphify](https://github.com/Graphify-Labs/graphify)  | 148,858 | +3,997 (+2.8%)  | AI Engineering | Turn any codebase, with its docs, SQL schemas, configs, and PDFs, into a queryable knowledge graph. A /graphify skill for Claude Code, Cursor, Codex, and Gemini CLI: local deterministic AST parsing, every edge explained, no vector store.  |
-|  14 | [agent-skills](https://github.com/addyosmani/agent-skills)  | 118,248 | +3,803 (+3.3%)  | Applications  | Production-grade engineering skills for AI coding agents.  |
-|  15 | [freellmapi](https://github.com/tashfeenahmed/freellmapi)  |  53,347 | +3,734 (+7.5%)  | AI Engineering | 10.1 billion tokens per month. 87 free LLM providers. 1,313 free model endpoints. All behind one /v1 endpoint, plus any custom OpenAI-compatible endpoint. Smart routing, automatic failover, encrypted keys. Personal experimentation only.  |
-|  16 | [agent-browser](https://github.com/vercel-labs/agent-browser)  |  51,930 | +3,629 (+7.5%)  | AI Engineering | Browser automation CLI for AI agents  |
-|  17 | [free-claude-code](https://github.com/Alishahryar1/free-claude-code)  |  70,796 | +3,254 (+4.8%)  | Applications  | Use Claude Code, Codex, Antigravity, VSCode, Pi, and OpenCode (and 6 other harnesses) for free (1.3B+ free tokens) from your terminal, app, IDE, or phone, and now from the browser with native browser sessions (multi-harness + multi-model) like OpenClaw (voice supported + ToS friendly) |
-|  18 | [Scrapling](https://github.com/D4Vinci/Scrapling)  | 103,589 | +3,172 (+3.2%)  | AI Engineering | 🕷️ The BEST Web Scraping framework that handles everything from a single request to a full-scale crawl! Don't be shy, join here: https://discord.gg/EMgGbDceNQ and follow here for daily tips and tricks: https://x.com/Scrapling_dev  |
-|  19 | [lemo-opuscar](https://github.com/lemomo-ai/lemo-opuscar)  |  17,118 | +3,160 (+22.6%) | Applications  | A toolbox of film styles made in code for Claude Code: 99 ready to use, and your own. Each style is a style prompt plus a demo film made entirely in code by Claude Opus 5.5, with no video model. By Lemomo. · 一套用代码做片的风格工具箱：99 种现成风格，也能做出你自己的  |
-|  20 | [open-code-review](https://github.com/alibaba/open-code-review)  |  52,815 | +3,104 (+6.2%)  | Applications  | Secure, fast, efficient, battle-tested at Alibaba's scale. Hybrid architecture code review tool: deterministic pipelines + LLM Agent, precise line-level comments, built-in multi-language ruleset (NPE, thread-safety, XSS, SQL injection), OpenAI & Anthropic compatible.  |
+|  1 | [ARTEX](https://github.com/BaaRai/ARTEX)  |  33,712 | +7,504 (+28.6%)  | Applications  | ARTEX: AI autonomous penetration testing system. Self-hosted, model-agnostic, evidence-backed findings. Community continuation of Autumn-27/ARTEX, AGPL-3.0.  |
+|  2 | [awesome-design-md](https://github.com/VoltAgent/awesome-design-md)  | 136,286 | +6,401 (+4.9%)  | AI Engineering | A collection of DESIGN.md files analysis by popular brand design systems. Drop one into your project and let coding agents generate a matching UI.  |
+|  3 | [icm-architect](https://github.com/RinDig/icm-architect)  |  7,789 | +5,382 (+223.6%) | AI Engineering | Agent skill: design any process, idea, or problem into an ICM workspace (folder structure as agent architecture), or restructure an existing folder into one  |
+|  4 | [agent_skills](https://github.com/janestreet/agent_skills)  |  17,418 | +5,033 (+40.6%)  | AI Engineering | Agent skills  |
+|  5 | [dsh-Go](https://github.com/ccch1mneyyy/dsh-Go)  |  39,890 | +5,018 (+14.4%)  | Applications  | dsh-go — DeepSeek Harness 装进口袋：手机本机运行，也能遥控你的电脑。  |
+|  6 | [dsh-our-free-model](https://github.com/Ebony-Vinyl/dsh-our-free-model)  |  95,487 | +4,402 (+4.8%)  | AI Engineering | 在 dsh 里装上这个插件即可，无需登录、注册或填 API Key，就能使用包括 DeepSeek V4.1 Flash、Kimi K3 在内的前沿模型——完全免费，不限量。 All you do is install this plugin in dsh: no login, no sign-up, no API key — the frontier models are just there, DeepSeek V4.1 Flash and Kimi K3 among them. Completely free, with no usage cap.  |
+|  7 | [openui](https://github.com/thesysdev/openui)  |  19,894 | +4,289 (+27.5%)  | AI Engineering | The Open Standard for Generative UI  |
+|  8 | [impeccable](https://github.com/pbakaus/impeccable)  | 123,228 | +4,027 (+3.4%)  | AI Engineering | The design vocabulary for your coding agent. Steer with polish and bolder, review with critique and audit, catch AI slop before it ships.  |
+|  9 | [ui-ux-pro-max-skill](https://github.com/nextlevelbuilder/ui-ux-pro-max-skill) | 160,121 | +3,981 (+2.5%)  | AI Engineering | An AI skill that provides design intelligence for building professional UI/UX across multiple platforms.  |
+|  10 | [last30days-skill](https://github.com/mvanhorn/last30days-skill)  |  81,653 | +3,808 (+4.9%)  | AI Engineering | The #1 agentic social search engine. AI agent skill that researches any topic across Reddit, X, YouTube, TikTok, HN, Polymarket & 15+ sources.  |
+|  11 | [autoclip](https://github.com/zhouxiaoka/autoclip)  |  22,852 | +3,788 (+19.9%)  | Applications  | AutoClip｜The open-source OpusClip alternative — local-first AI clipping & MCP server, zero subscriptions. 一个链接，一键出片。开源 AI 视频剪辑桌面工具，将播客、访谈、课程等长视频自动剪成短视频，生成字幕、封面和发布文案，适配抖音、小红书、TikTok、Reels 与 YouTube Shorts。  |
+|  12 | [lemo-opuscar](https://github.com/lemomo-ai/lemo-opuscar)  |  26,540 | +3,531 (+15.3%)  | Applications  | A toolbox of film styles made in code for Claude Code: 99 ready to use, and your own. Each style is a style prompt plus a demo film made entirely in code by Claude Opus 5.5, with no video model. By Lemomo. · 一套用代码做片的风格工具箱：99 种现成风格，也能做出你自己的  |
+|  13 | [free-claude-code](https://github.com/Alishahryar1/free-claude-code)  |  77,883 | +3,338 (+4.5%)  | Applications  | Use Claude Code, Codex, Antigravity, VSCode, Pi, and OpenCode (and 6 other harnesses) for free (1.3B+ free tokens) from your terminal, app, IDE, or phone, and now from the browser with native browser sessions (multi-harness + multi-model) like OpenClaw (voice supported + ToS friendly) |
+|  14 | [taste-skill](https://github.com/Leonxlnx/taste-skill)  | 126,554 | +3,208 (+2.6%)  | AI Engineering | Agent skills that give coding agents taste: art direction, reference images and a browser check instead of generic AI pages  |
+|  15 | [archify](https://github.com/tt-a1i/archify)  | 104,796 | +3,183 (+3.1%)  | AI Engineering | Turn any idea, plan, or codebase into an interactive diagram or one-page answer: 10 diagram types, Architecture Diagnosis, Story video and PR walkthroughs. An Agent Skill for Claude Code, Codex, Cursor and more.  |
+|  16 | [rust-anything](https://github.com/erkamyaman/rust-anything)  |  14,802 | +3,038 (+25.8%)  | AI Engineering | Rewrite your app in Rust, piece by piece, checked against the original at every step. Works with TypeScript, JavaScript, Python, Go, Ruby, Java, C, PHP, C#, Kotlin, PowerShell and Swift.  |
+|  17 | [fframes](https://github.com/dmtrKovalenko/fframes)  |  6,184 | +3,006 (+94.6%)  | Infrastructure | programmatic video rendering framework that is actually fast  |
+|  18 | [magpie](https://github.com/yetone/magpie)  |  46,457 | +2,963 (+6.8%)  | Applications  | Pool every plan you pay for — Claude, ChatGPT, Copilot, GLM Coding Plan, Kimi Code and more — and use them in any agent: Claude Code, Codex, Claude Desktop… When one runs out, the next takes over.  |
+|  19 | [graphify](https://github.com/Graphify-Labs/graphify)  | 157,972 | +2,785 (+1.8%)  | AI Engineering | Turn any codebase, with its docs, SQL schemas, configs, and PDFs, into a queryable knowledge graph. A /graphify skill for Claude Code, Cursor, Codex, and Gemini CLI: local deterministic AST parsing, every edge explained, no vector store.  |
+|  20 | [crossdesk](https://github.com/kunkundi/crossdesk)  |  12,239 | +2,681 (+28.0%)  | Applications  | A lightweight, cross-platform remote desktop software with support for Web Client access \| 一款支持 Web 客户端访问的轻量级跨平台远程桌面软件。  |
 
 ## Trending by category
 
@@ -129,65 +129,65 @@ Up to three more weekly movers from each category. Projects already shown above 
 
 |  # | Repo  |  Stars | 7d growth  | About  |
 |----------|----------|----------|----------|----------|
-|  1 | [ui-ux-pro-max-skill](https://github.com/nextlevelbuilder/ui-ux-pro-max-skill) | 150,328 | +3,072 (+2.1%) | An AI skill that provides design intelligence for building professional UI/UX across multiple platforms. |
-|  2 | [humanizer](https://github.com/blader/humanizer)  |  69,821 | +2,828 (+4.2%) | Agent skill that removes signs of AI-generated writing from text  |
-|  3 | [chrome-devtools-mcp](https://github.com/ChromeDevTools/chrome-devtools-mcp)  |  57,565 | +2,548 (+4.6%) | Chrome DevTools for coding agents  |
+|  1 | [freellmapi](https://github.com/tashfeenahmed/freellmapi)  |  63,099 | +2,663 (+4.4%)  | 10.1 billion tokens per month. 87 free LLM providers. 1,313 free model endpoints. All behind one /v1 endpoint, plus any custom OpenAI-compatible endpoint. Smart routing, automatic failover, encrypted keys. Personal experimentation only. |
+|  2 | [humanizer](https://github.com/blader/humanizer)  |  77,849 | +2,635 (+3.5%)  | Agent skill that removes signs of AI-generated writing from text  |
+|  3 | [unslop-anything](https://github.com/erkamyaman/unslop-anything) |  3,232 | +2,557 (+378.8%) | Your app looks AI-generated. Vincent Van Gogh noticed. An agent skill that finds and fixes AI-looking UI and UX in mobile apps, web apps, and websites.  |
 
 ### [Applications](https://llmrepos.com/categories/applications?utm_source=github&utm_medium=readme&utm_campaign=readme_funnel)
 
 |  # | Repo  |  Stars | 7d growth  | About  |
 |----------|----------|----------|----------|----------|
-|  1 | [MoneyPrinterTurbo](https://github.com/harry0703/MoneyPrinterTurbo) | 143,987 | +2,500 (+1.8%)  | 利用 AI 大模型和自动化工作流，根据主题或关键词一键生成高清短视频。Generate HD short videos from a topic or keyword with an automated AI workflow.  |
-|  2 | [learnharness](https://github.com/amosblomqvist/learnharness)  |  9,682 | +2,454 (+34.0%) | Agent harness for learning difficult things.  |
-|  3 | [openfilm](https://github.com/openfilm/openfilm)  |  7,811 | +2,326 (+42.4%) | The open source AI video agent: turns any coding agent into a video agent, with an editor to change anything it makes. |
+|  1 | [f-ck_data_brokers](https://github.com/gary23w/f-ck_data_brokers) |  4,872 | +2,248 (+85.7%) | f*ck_data_brokers.py is a free, open-source Python script that sends opt-out and deletion requests to data brokers on your behalf.  |
+|  2 | [learnharness](https://github.com/amosblomqvist/learnharness)  |  15,916 | +2,159 (+15.7%) | Agent harness for learning difficult things.  |
+|  3 | [opengame](https://github.com/nexu-io/opengame)  |  5,947 | +2,044 (+52.4%) | The Super Game Agent — ship your first $100K game with AI. Unity & Unreal for 20+ coding agents (Claude Code, Codex, DeepSeek) with 100+ viral games to remix. Publish 3D & mini-games to TapTap, WeChat, Douyin, Telegram & itch.io, and playable ads to 9 networks (AppLovin, Meta, TikTok & more). |
 
 ### [Infrastructure](https://llmrepos.com/categories/infrastructure?utm_source=github&utm_medium=readme&utm_campaign=readme_funnel)
 
 |  # | Repo  |  Stars | 7d growth  | About  |
 |----------|----------|----------|----------|----------|
-|  1 | [OmniRoute](https://github.com/cheaper-inference/OmniRoute) |  87,979 | +2,105 (+2.5%)  | Never stop coding. Free MIT AI gateway: one endpoint, 375 providers (150+ free), 1,400+ models Kimi, Claude, GPT, Gemini, GLM, DeepSeek, MiniMax. Works with Claude Code, Codex, Cursor, OpenCode, Cline & Copilot. Quota-aware auto-fallback, RTK+Caveman compression saves 15-95% tokens, MCP/A2A, Desktop/PWA. Built by 900+ contributors |
-|  2 | [gputaskman](https://github.com/shanselman/gputaskman)  |  3,392 | +2,018 (+146.9%) | A GPU task manager for Windows, Linux, and WSL: per-process VRAM, GPU activity, and LLM model/KV-cache insights (Windows AMD and NVIDIA).  |
-|  3 | [llama.cpp](https://github.com/ggml-org/llama.cpp)  | 135,304 | +1,472 (+1.1%)  | LLM inference in C/C++  |
+|  1 | [xerj](https://github.com/xerj-org/xerj)  |  25,197 | +2,361 (+10.3%) | AI search engine and MCP server for bots and agents. One Rust binary indexes code, docs, logs, JSONL/CSV and PDFs for BM25 full-text, vector and hybrid search, code search without grep, agent memory and RAG. Elasticsearch-compatible API; Corpus Hub serves hundreds of reference memory corpora. |
+|  2 | [folkbench](https://github.com/Folkbench/folkbench)  |  6,592 | +1,865 (+39.5%) | Folkbench（https://folkbench.com）AI API 中转站评测与排行榜：可用率、稳定性、延迟与成本对比，以及 Folkbench Switch（Claude Code / Codex / Gemini CLI）。  |
+|  3 | [magnitude](https://github.com/magnitudedev/magnitude) |  10,918 | +1,636 (+17.6%) | Open source inference engine that spreads models across your GPU, RAM, and SSD so they run on everyday Macs and PCs. Works on Apple Silicon, NVIDIA, AMD, Intel, or just a CPU.  |
 
 ### [Model Development](https://llmrepos.com/categories/model-development?utm_source=github&utm_medium=readme&utm_campaign=readme_funnel)
 
 |  # | Repo  |  Stars | 7d growth  | About  |
 |----------|----------|----------|----------|----------|
-|  1 | [strands-decider](https://github.com/strands-labs/strands-decider) |  1,202 | +433 (+56.3%) | A small, fast decision model, or system one model, for agentic workflows. Pick between options or rate on a scale faster than an LLM, with a calibrated confidence on every decision. |
-|  2 | [LLMs-from-scratch](https://github.com/rasbt/LLMs-from-scratch)  | 108,517 | +425 (+0.4%)  | Implement a ChatGPT-like LLM in PyTorch from scratch, step by step  |
-|  3 | [unsloth](https://github.com/unslothai/unsloth)  |  79,609 | +367 (+0.5%)  | Local UI to run and train LLMs and diffusion models. Supports GGUF, MLX, Qwen3.8, DeepSeek-V4.1, MiniMax-H3, Gemma 4, FLUX and more.  |
+|  1 | [llm.asm](https://github.com/alesha-pro/llm.asm) |  6,484 | +2,601 (+67.0%) | Beyond Linux, CUDA, and the OS: bare-metal UEFI Ring-0 self-evolving AI OS running Qwen4-35B-A3B on a single RTX 3090 in pure x86-64 NASM & SM86 SASS (150 tok/s, 64K ctx in 22 GB VRAM, Tiny C + hot-reload). |
+|  2 | [unsloth](https://github.com/unslothai/unsloth)  |  81,863 | +1,327 (+1.6%)  | Local UI to run and train LLMs and diffusion models. Supports GGUF, MLX, Qwen4, DeepSeek-V4.1, MiniMax-H3, Gemma 4, FLUX and more.  |
+|  3 | [halo](https://github.com/whitecircle/halo)  |  2,440 | +1,093 (+81.1%) | Halo is an open-source framework built by White Circle for training large language and multimodal models  |
 
 ### [Models](https://llmrepos.com/categories/models?utm_source=github&utm_medium=readme&utm_campaign=readme_funnel)
 
 |  # | Repo  |  Stars | 7d growth  | About  |
 |----------|----------|----------|----------|----------|
-|  1 | [GPT-SoVITS](https://github.com/RVC-Boss/GPT-SoVITS) |  65,227 | +587 (+0.9%) | 1 min voice data can also be used to train a good TTS model! (few shot voice cloning)  |
-|  2 | [VieNeu-TTS](https://github.com/pnnbao97/VieNeu-TTS) |  3,415 | +240 (+7.6%) | Vietnamese TTS with instant voice cloning • On-device • Real-time CPU inference • 48kHz audio quality • Chuyển văn bản thành giọng nói tiếng Việt • Text to speech tiếng Việt • TTS tiếng Việt |
-|  3 | [MOSS-Image](https://github.com/OpenMOSS/MOSS-Image) |  2,913 | +149 (+5.4%) | Official repository for MOSS-Image, a 5B-parameter base DiT model with high-quality text rendering, layout generation, and efficient fine-tuning.  |
+|  1 | [sherpa-onnx](https://github.com/k2-fsa/sherpa-onnx)  |  16,481 | +147 (+0.9%) | Speech-to-text, text-to-speech, speaker diarization, speech enhancement, source separation, and VAD using next-gen Kaldi with onnxruntime without Internet connection. Support embedded systems, Android, iOS, HarmonyOS, Raspberry Pi, RISC-V, RK NPU, Axera NPU, Ascend NPU, x86_64 servers, websocket server/client, support 12 programming languages |
+|  2 | [GPT-SoVITS](https://github.com/bilibili/GPT-SoVITS)  |  64,446 | +121 (+0.2%) | 1 min voice data can also be used to train a good TTS model! (few shot voice cloning)  |
+|  3 | [humanizer-local-model](https://github.com/sgaofen/humanizer-local-model) |  1,305 | +116 (+9.8%) | Rewrites AI drafts so they read like a person wrote them — runs locally, keeps the facts  |
 
 ### [Lists](https://llmrepos.com/categories/lists?utm_source=github&utm_medium=readme&utm_campaign=readme_funnel)
 
 |  # | Repo  |  Stars | 7d growth  | About  |
 |----------|----------|----------|----------|----------|
-|  1 | [awesome-gamedev-agent-skills](https://github.com/gamedev-skills/awesome-gamedev-agent-skills) |  9,115 | +1,139 (+14.3%) | Make games with your AI coding agent: 79 game-dev skills and a router for Godot, Unity, Unreal, Roblox, three.js, Phaser and 6 more engines. Checked on the real engines.  |
-|  2 | [awesome-opus5-5-videos](https://github.com/yihui-dev/awesome-opus5-5-videos)  |  15,478 | +990 (+6.8%)  | A growing collection of viral videos made with Claude Opus 5.5 and the prompts behind them. Watch each original next to a live remake on Skillry. Updated regularly.  |
-|  3 | [marketing-skills](https://github.com/irinabuht12-oss/marketing-skills)  |  7,962 | +875 (+12.3%)  | Claude skills for marketing: 49 free marketing skills for Claude Code and claude.ai (Google Ads, Meta Ads, SEO, AI visibility) + the Ryze Google Ads MCP / Meta Ads MCP: claude mcp add ryze --transport http https://connector.get-ryze.ai/mcp |
+|  1 | [awesome-gamedev-agent-skills](https://github.com/gamedev-skills/awesome-gamedev-agent-skills) |  13,730 | +1,327 (+10.7%) | Make games with your AI coding agent: 79 game-dev skills and a router for Godot, Unity, Unreal, Roblox, three.js, Phaser and 6 more engines. Checked on the real engines. |
+|  2 | [Skills](https://github.com/MengTo/Skills)  |  9,516 | +791 (+9.1%)  | Agent skills for designers and builders using Codex, Claude, Cursor, and other AI coding agents  |
+|  3 | [skills](https://github.com/jakubkrehel/skills)  |  13,716 | +623 (+4.8%)  | A collection of agent skills that help you build great interfaces.  |
 
 ### [Tutorials](https://llmrepos.com/categories/tutorials?utm_source=github&utm_medium=readme&utm_campaign=readme_funnel)
 
 |  # | Repo  |  Stars | 7d growth  | About  |
 |----------|----------|----------|----------|----------|
-|  1 | [figures4papers](https://github.com/ChenLiu-1996/figures4papers) |  12,006 | +1,671 (+16.2%) | My Python scripts to make high-quality figures for publications in top AI conferences and journals. |
-|  2 | [ai-agent-book](https://github.com/bojieli/ai-agent-book)  |  58,326 | +756 (+1.3%)  | 《深入理解 AI Agent：设计原理与工程实践》（李博杰 著）开源主仓库：全书正文、编译版 PDF 与按章配套代码  |
-|  3 | [ai-infra-book](https://github.com/bojieli/ai-infra-book)  |  7,902 | +478 (+6.4%)  | 《深入理解 AI Infra：量化分析与系统设计》（李博杰 著）开源书稿：从硬件约束和模型架构出发，量化推导 LLM 推理与训练系统设计。含全书正文、PDF、配套计算工具与实验  |
+|  1 | [ai-agent-book](https://github.com/bojieli/ai-agent-book)  |  60,961 | +593 (+1.0%)  | 《深入理解 AI Agent：设计原理与工程实践》（李博杰 著）开源主仓库：全书正文、编译版 PDF 与按章配套代码  |
+|  2 | [An-Illustrated-Guide-To-AI-Agents](https://github.com/HandsOnLLM/An-Illustrated-Guide-To-AI-Agents) |  953 | +385 (+67.8%) | Official code repo for the O'Reilly Book - "An Illustrated Guide to AI Agents"  |
+|  3 | [figures4papers](https://github.com/ChenLiu-1996/figures4papers)  |  12,908 | +214 (+1.7%)  | My Python scripts to make high-quality figures for publications in top AI conferences and journals. |
 
 ### [Misc](https://llmrepos.com/categories/misc?utm_source=github&utm_medium=readme&utm_campaign=readme_funnel)
 
 |  # | Repo  |  Stars | 7d growth  | About  |
 |----------|----------|----------|----------|----------|
-|  1 | [keyline-icons](https://github.com/keyline-icons/keyline-icons)  |  223 | +30 (+15.5%) | 1,885 free MIT icons in stroke, two-tone, duotone and fill, rounded or sharp: 15,080 SVGs on one 24×24 grid. Built for shadcn/ui.  |
-|  2 | [PublicFreeSuffix](https://github.com/PublicFreeSuffix/PublicFreeSuffix) |  292 | +13 (+4.7%)  | Free Domain Name For Everyone  |
-|  3 | [OB1](https://github.com/NateBJones-Projects/OB1)  |  4,778 | +10 (+0.2%)  | Open Brain — The infrastructure layer for your thinking. One database, one AI gateway, one chat channel — any AI plugs in. No middleware, no SaaS. |
+|  1 | [PublicFreeSuffix](https://github.com/PublicFreeSuffix/PublicFreeSuffix) |  408 | +62 (+17.9%) | Free Domain Name For Everyone  |
+|  2 | [runs-on.dev](https://github.com/zordhalo/runs-on.dev)  |  594 | +25 (+4.4%)  | Grab your own cool 'runs-on.dev' subdomain to use for free forever.  |
+|  3 | [keyline-icons](https://github.com/keyline-icons/keyline-icons)  |  293 | +16 (+5.8%)  | 2,429 free MIT icons in stroke, two-tone, duotone and fill, rounded or sharp: 19,432 SVGs on one 24×24 grid. Built for shadcn/ui. |
 <!-- END_TABLE -->
 
 The rankings above require more than 100 stars and a commit within the last 60 days. Weekly movers need a complete seven-day history. [llmrepos.com](https://llmrepos.com/?utm_source=github&utm_medium=readme&utm_campaign=readme_funnel) has the full index, refreshed daily.
