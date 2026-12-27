@@ -56,6 +56,7 @@ This started in 2024 as a markdown list of local LLM tools that I edited by hand
 | Surface | This README | [llmrepos.com](https://llmrepos.com), plus this README |
 
 ## Elsewhere
+- [aipulse24](https://aipulse24.net/) - Free VRAM-fit, LLM/agent cost and GPU ROI calculators for local inference, with a zero-API-key [MCP server](https://github.com/hahachenchen58-web/aipulse24-mcp).
 
 - My write-up on local LLM tooling: <https://vinlam.com/posts/local-llm-options/>
 - Older exports, no longer updated: [Google Sheet](https://docs.google.com/spreadsheets/d/1Xv38p90V3GiJXjq0a3qc24056Vicn1I5MG6QiFE6nVE/edit?usp=sharing) and [Airtable](https://airtable.com/apparaKqezkq2LECD/shrE26kWFaVU1cvgb)
