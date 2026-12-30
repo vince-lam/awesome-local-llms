@@ -15,6 +15,11 @@ candidates table are refreshed in place via ON CONFLICT — crucially this does
 NOT reset their status, so anything previously reviewed and marked 'rejected'
 stays rejected and never re-surfaces as new.
 
+Repos that look like fake-star or clone spam (see spam.py) are stored as 'held',
+which the classifier ignores. After HOLD_DAYS a held repo is rechecked every run: it
+moves to 'new' once no signal remains, or 'rejected' if GitHub has removed it. While
+a repo is held, decided_at records when the hold began.
+
 Output: rows in the Turso `candidates` table (status='new' for genuinely new repos).
 
 Usage:
@@ -31,14 +36,20 @@ import re
 import sys
 import time
 import argparse
-from datetime import datetime, timedelta, timezone
+from datetime import date, datetime, timedelta, timezone
 
 import requests
 
-from turso import TursoClient
+try:
+    from .spam import HOLD_DAYS, owners_by_description, spam_signals
+    from .turso import TursoClient
+except ImportError:
+    from spam import HOLD_DAYS, owners_by_description, spam_signals
+    from turso import TursoClient
 
 
 SEARCH_URL = "https://api.github.com/search/repositories"
+REPO_URL = "https://api.github.com/repos/"
 MAX_PAGES = 3       # up to 300 results per query (100/page)
 REQUEST_DELAY = 2.5 # seconds between requests (search rate limit: 30/min)
 
@@ -222,8 +233,8 @@ RECENCY_SEARCHES = [
 # Refreshes an existing candidate's stats without touching status/classification,
 # so a rejected repo stays rejected and a classified one keeps its category.
 _UPSERT_CANDIDATE_SQL = """
-INSERT INTO candidates (full_name, description, topics, language, stars, archived, url)
-VALUES (?, ?, ?, ?, ?, ?, ?)
+INSERT INTO candidates (full_name, description, topics, language, stars, archived, url, status, reason, decided_at)
+VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
 ON CONFLICT(full_name) DO UPDATE SET
   stars       = excluded.stars,
   description = excluded.description,
@@ -231,6 +242,12 @@ ON CONFLICT(full_name) DO UPDATE SET
   language    = excluded.language,
   archived    = excluded.archived,
   url         = excluded.url
+"""
+
+# Guarded on the current status so a reviewer's decision always wins.
+_SET_STATUS_SQL = """
+UPDATE candidates SET status = ?, reason = ?, decided_at = ?
+WHERE full_name = ? AND status = ?
 """
 
 
@@ -321,6 +338,70 @@ def search_repos(session: requests.Session, query: str, min_stars: int, max_page
     return results
 
 
+def shape_candidate(item: dict) -> dict:
+    """Keep the GitHub fields that discovery stores or checks."""
+    return {
+        "repo": item["full_name"],
+        "stars": item.get("stargazers_count", 0),
+        "forks": item.get("forks_count", 0),
+        "created_at": item["created_at"],
+        "description": item.get("description") or "",
+        "topics": item.get("topics", []),
+        "language": item.get("language", ""),
+        "archived": item.get("archived", False),
+        "url": item.get("html_url", ""),
+    }
+
+
+# ---------------------------------------------------------------------------
+# Spam holds
+# ---------------------------------------------------------------------------
+
+def candidate_row(c: dict, status: str, reason: str | None, decided_at: str | None) -> tuple:
+    """Upsert statement; the last three values apply only to a new row."""
+    return (_UPSERT_CANDIDATE_SQL, [
+        c["repo"], c["description"], json.dumps(c["topics"]), c["language"], c["stars"],
+        int(c["archived"]), c["url"], status, reason, decided_at,
+    ])
+
+
+def hold_ended(held_since: str | None, today: date) -> bool:
+    return not held_since or (today - date.fromisoformat(held_since[:10])).days >= HOLD_DAYS
+
+
+def recheck(session: requests.Session, names: list[str], status: str,
+            owners: dict[str, set[str]], today: date) -> list[tuple[str, list]]:
+    """Check live GitHub data for tracked repos whose status is 'new' or 'held'.
+
+    Removed repos are rejected. Others move between 'new' and 'held' to match
+    their signals, storing the metadata that was checked. Failed requests change
+    nothing, so the repo is checked again next run.
+    """
+    stmts = []
+    for full_name in names:
+        try:
+            resp = session.get(REPO_URL + full_name, timeout=30)
+        except requests.RequestException as e:
+            print(f"  {full_name}: {e.__class__.__name__} - still {status}")
+            continue
+        if resp.status_code in (404, 451):
+            stmts.append((_SET_STATUS_SQL, ["rejected", "Removed from GitHub",
+                                            today.isoformat(), full_name, status]))
+            continue
+        if not resp.ok:
+            print(f"  {full_name}: HTTP {resp.status_code} - still {status}")
+            continue
+        live = shape_candidate(resp.json())
+        signals = "; ".join(spam_signals(live, owners, today))
+        # GitHub follows renames; keep the tracked name so this row is updated.
+        stmts.append(candidate_row({**live, "repo": full_name}, status, None, None))
+        if signals and status == "new":
+            stmts.append((_SET_STATUS_SQL, ["held", signals, today.isoformat(), full_name, "new"]))
+        elif not signals and status == "held":
+            stmts.append((_SET_STATUS_SQL, ["new", None, None, full_name, "held"]))
+    return stmts
+
+
 # ---------------------------------------------------------------------------
 # Main
 # ---------------------------------------------------------------------------
@@ -366,11 +447,9 @@ def main():
         row[0].lower() for row in db.query("SELECT full_name FROM repos")
     }
 
-    # Candidates already tracked (any status) — used only to report which repos
-    # are genuinely new this run; the upsert refreshes the rest in place.
-    existing_cand_names = {
-        row[0].lower() for row in db.query("SELECT full_name FROM candidates")
-    }
+    # Candidates already tracked (any status). The upsert refreshes them in place.
+    tracked = db.query("SELECT full_name, status, description, decided_at FROM candidates")
+    existing_cand_names = {row[0].lower(): row[0] for row in tracked}
 
     session = make_session(token)
     all_items: dict[str, dict] = {}  # full_name → item
@@ -418,19 +497,31 @@ def main():
         stars = item.get("stargazers_count", 0)
         if stars < floor:
             continue
-        candidates.append({
-            "repo": item["full_name"],
-            "stars": stars,
-            "description": item.get("description", ""),
-            "topics": item.get("topics", []),
-            "language": item.get("language", ""),
-            "archived": item.get("archived", False),
-            "url": item.get("html_url", ""),
-        })
+        c = shape_candidate(item)
+        # Names are case-insensitive on GitHub but not in the table's unique key.
+        c["repo"] = existing_cand_names.get(c["repo"].lower(), c["repo"])
+        candidates.append(c)
 
     candidates.sort(key=lambda x: x["stars"], reverse=True)
 
     new_candidates = [c for c in candidates if c["repo"].lower() not in existing_cand_names]
+
+    # Renames are stored as 'duplicate' and share a description honestly.
+    today = datetime.now(timezone.utc).date()
+    owners = owners_by_description(
+        [(name, description) for name, status, description, _ in tracked if status != "duplicate"]
+        + [(c["repo"], c["description"]) for c in candidates]
+    )
+    signals = {c["repo"]: spam_signals(c, owners, today) for c in candidates}
+    pending = {row[0].lower() for row in tracked if row[1] == "new"} | {
+        c["repo"].lower() for c in new_candidates}
+    held = [c for c in candidates if signals[c["repo"]] and c["repo"].lower() in pending]
+    print(f"Holding {len(held)} suspicious repos:")
+    for c in held:
+        print(f"  {c['repo']}: {'; '.join(signals[c['repo']])}")
+    seen = {c["repo"] for c in candidates}
+    waiting = [row[0] for row in tracked if row[1] == "new" and row[0] not in seen]
+    due = [row[0] for row in tracked if row[1] == "held" and hold_ended(row[3], today)]
 
     if args.dry_run:
         print(f"\n{'='*60}")
@@ -440,12 +531,19 @@ def main():
     else:
         # Upsert into the candidates table.
         stmts = [
-            (_UPSERT_CANDIDATE_SQL, [
-                c["repo"], c["description"], json.dumps(c["topics"]),
-                c["language"], c["stars"], int(c["archived"]), c["url"],
-            ])
+            candidate_row(c, "held", "; ".join(signals[c["repo"]]), today.isoformat())
+            if signals[c["repo"]] else candidate_row(c, "new", None, None)
             for c in candidates
         ]
+        # The upsert never changes status, so hold repos already waiting as 'new'.
+        stmts += [
+            (_SET_STATUS_SQL, ["held", "; ".join(signals[c["repo"]]),
+                               today.isoformat(), c["repo"], "new"])
+            for c in held
+        ]
+        print(f"Rechecking {len(due)} ended holds and {len(waiting)} waiting repos missing from search")
+        stmts += recheck(session, due, "held", owners, today)
+        stmts += recheck(session, waiting, "new", owners, today)
         for i in range(0, len(stmts), 50):
             db.executemany(stmts[i:i + 50])
 
