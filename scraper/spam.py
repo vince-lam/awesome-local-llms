@@ -18,6 +18,7 @@ NO_FORK_MAX_AGE_DAYS = 60
 
 # Clone campaigns reuse one description across many accounts. Short descriptions
 # ("Agent skills") collide honestly. Older repos may be the original being copied.
+# Rejected and deleted copies still count, so a known campaign stays recognisable.
 CLONE_MIN_DESCRIPTION = 40
 CLONE_MIN_OWNERS = 3
 CLONE_MAX_AGE_DAYS = 365
@@ -58,7 +59,9 @@ def spam_signals(repo: dict, owners: dict[str, set[str]], today: date) -> list[s
             and age <= NO_FORK_MAX_AGE_DAYS):
         signals.append(f"{repo['stars']} stars, no forks, {age} days old")
 
-    same = len(owners.get(clone_key(repo["description"]) or "", ()))
+    # Include this repo: its live description may be newer than the stored one.
+    owner = repo["repo"].split("/")[0].lower()
+    same = len(owners.get(clone_key(repo["description"]) or "", set()) | {owner})
     if same >= CLONE_MIN_OWNERS and age <= CLONE_MAX_AGE_DAYS:
         signals.append(f"description shared by {same} owners")
 

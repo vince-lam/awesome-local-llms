@@ -58,8 +58,10 @@ class Db:
                 stars INTEGER, archived INTEGER, url TEXT, reason TEXT,
                 status TEXT NOT NULL DEFAULT 'new',
                 discovered_at TEXT NOT NULL DEFAULT '2026-12-30', decided_at TEXT);""")
+        # discovered_at is old throughout: a hold runs from its own start date.
         self.db.executemany(
-            "INSERT INTO candidates (full_name, status, discovered_at) VALUES (?, ?, ?)", candidates)
+            "INSERT INTO candidates (full_name, status, decided_at, discovered_at) "
+            "VALUES (?, ?, ?, '2026-12-16')", candidates)
 
     def query(self, sql, args=()):
         return [list(r) for r in self.db.execute(sql, args)]
@@ -92,7 +94,7 @@ class DiscoverHoldTest(unittest.TestCase):
         return db.statuses()
 
     def test_suspicious_repos_never_reach_the_classifier(self):
-        db = Db([("a/waiting", "new", "2026-12-29"), ("a/approved", "accepted", "2026-12-29")])
+        db = Db([("a/waiting", "new", None), ("a/approved", "accepted", "2026-12-29")])
         found = [item(n) for n in ("a/fresh", "a/waiting", "a/approved")] + [item("a/clean", forks=3)]
         self.assertEqual(self.run_discover(db, found), {
             "a/fresh": "held", "a/waiting": "held", "a/approved": "accepted", "a/clean": "new"})
@@ -100,8 +102,8 @@ class DiscoverHoldTest(unittest.TestCase):
             "SELECT reason FROM candidates WHERE full_name = 'a/fresh'")[0][0])
 
     def test_held_repos_are_rechecked_when_the_hold_ends(self):
-        db = Db([("a/early", "held", "2026-12-20"), ("a/clean", "held", "2026-12-16"),
-                 ("a/still", "held", "2026-12-16"), ("a/gone", "held", "2026-12-16")])
+        db = Db([("a/early", "held", "2026-12-17"), ("a/clean", "held", "2026-12-15"),
+                 ("a/still", "held", "2026-12-15"), ("a/gone", "held", "2026-12-15")])
         live = {"a/early": item("a/early", forks=5), "a/clean": item("a/clean", forks=5),
                 "a/still": item("a/still")}
         self.assertEqual(self.run_discover(db, [], live), {
@@ -112,9 +114,33 @@ class DiscoverHoldTest(unittest.TestCase):
         self.assertEqual(self.run_discover(db, [item("a/fresh")], argv=["--dry-run"]),
                          {"a/gone": "held"})
 
-    def test_recheck_is_weekly_after_the_hold(self):
-        due = [d for d in range(40) if discover.recheck_due(str(TODAY - timedelta(days=d)), TODAY)]
-        self.assertEqual(due, [14, 21, 28, 35])
+    def test_hold_starts_when_the_repo_is_held(self):
+        db = Db([("a/waiting", "new", None)])
+        self.run_discover(db, [item("a/waiting")])
+        live = {"a/waiting": item("a/waiting", forks=1)}
+        self.assertEqual(self.run_discover(db, [], live), {"a/waiting": "held"})
+
+    def test_waiting_repos_missing_from_search_are_checked(self):
+        db = Db([("a/spam", "new", None), ("a/clean", "new", None), ("a/gone", "new", None)])
+        live = {"a/spam": item("a/spam"), "a/clean": item("a/clean", forks=4)}
+        self.assertEqual(self.run_discover(db, [], live), {
+            "a/spam": "held", "a/clean": "new", "a/gone": "rejected"})
+
+    def test_release_stores_the_metadata_that_passed(self):
+        db = Db([("a/clean", "held", "2026-12-01")])
+        self.run_discover(db, [], {"a/clean": item("a/clean", stars=49, description="Now honest")})
+        self.assertEqual(db.query("SELECT status, stars, description, reason, decided_at FROM candidates"),
+                         [["new", 49, "Now honest", None, None]])
+
+    def test_case_change_does_not_bypass_a_hold(self):
+        db = Db([("a/Tool", "held", "2026-12-29")])
+        self.assertEqual(self.run_discover(db, [item("a/tool", forks=5)]), {"a/Tool": "held"})
+
+    def test_recheck_counts_the_live_description(self):
+        db = Db([("a/x", "held", "2026-12-01")])
+        found = [item(f"{o}/x", forks=5, description=LONG) for o in "bc"]
+        live = {"a/x": item("a/x", forks=5, description=LONG)}
+        self.assertEqual(self.run_discover(db, found, live)["a/x"], "held")
 
 
 if __name__ == "__main__":
