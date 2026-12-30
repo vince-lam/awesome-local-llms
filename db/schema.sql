@@ -86,7 +86,7 @@ CREATE TABLE IF NOT EXISTS candidates (
   confidence            REAL,                          -- 0.0–1.0
   reason                TEXT,                          -- one-line LLM justification
 
-  -- lifecycle: new | classified | accepted | rejected | duplicate
+  -- lifecycle: new | held (suspected spam) | classified | accepted | rejected | duplicate
   status                TEXT    NOT NULL DEFAULT 'new',
   discovered_at         TEXT    NOT NULL DEFAULT (date('now')),
   decided_at            TEXT
