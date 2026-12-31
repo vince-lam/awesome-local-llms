@@ -49,9 +49,7 @@ AUTO_ACCEPT_CONFIDENCE = 0.6
 # waits for a manual look instead.
 REVIEW_REJECTION_STARS = 1000
 
-# Repos on the site without labels are normally a handful. Many more means that the
-# one-off import (import_labels.py) hasn't run, and labelling them here would pay
-# for work that is already done.
+# Repos on the site without labels are normally a handful. This caps the bill if not.
 MAX_UNLABELLED_REPOS = 1000
 
 _SELECT_NEW_SQL = """
@@ -159,19 +157,19 @@ def _run_chunk(chunk, chunk_num, total_chunks, tool, system, tax, db, client, st
     return done
 
 
-def unlabelled_repos(db, limit: int | None = None) -> list[list]:
-    """Repos on the site that still need labels."""
-    rows = db.query(_SELECT_UNLABELLED_SQL, [MAX_UNLABELLED_REPOS + 1])
-    if len(rows) > MAX_UNLABELLED_REPOS:
-        print(f"Over {MAX_UNLABELLED_REPOS} repos have no labels: run import_labels.py first. Skipping them.")
+def unlabelled_repos(db) -> list[list]:
+    """Repos on the site that still need labels, once the one-off import has finished."""
+    db.execute("CREATE TABLE IF NOT EXISTS site_meta (key TEXT PRIMARY KEY, value TEXT NOT NULL)")
+    if not db.query("SELECT 1 FROM site_meta WHERE key = ?", [rules.IMPORT_DONE_KEY]):
+        print("Not labelling repos already on the site: import_labels.py has not finished.")
         return []
-    return rows[:limit]
+    return db.query(_SELECT_UNLABELLED_SQL, [MAX_UNLABELLED_REPOS])
 
 
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--limit", type=int, default=None,
-                        help="Max candidates to classify this run")
+                        help="Max repos to classify this run")
     parser.add_argument("--chunk-size", type=int, default=CHUNK_SIZE,
                         help=f"Repos per batch (default {CHUNK_SIZE})")
     parser.add_argument("--state-dir", type=Path, default=Path("outputs/classifier-state"),
@@ -220,7 +218,8 @@ def main():
     rows = db.query(sql)
     # A name may appear only once in a batch.
     waiting = {row[0].lower() for row in rows}
-    rows += [row for row in unlabelled_repos(db, args.limit) if row[0].lower() not in waiting]
+    rows += [row for row in unlabelled_repos(db) if row[0].lower() not in waiting]
+    rows = rows[: args.limit]
     if not rows:
         print("Nothing to classify.")
         return

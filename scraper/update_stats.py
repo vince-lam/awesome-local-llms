@@ -417,6 +417,7 @@ def reconcile_repository_names(db: TursoClient, df: pd.DataFrame) -> pd.DataFram
     Keep the canonical row when present. Its snapshot wins on overlapping dates;
     copy all other history and union curated tags before retiring the alias.
     """
+    ensure_columns(db)
     for _, row in df.iterrows():
         old = row.get("_requested_repo")
         canonical = f"{row['Owner']}/{row['Repository Name']}"

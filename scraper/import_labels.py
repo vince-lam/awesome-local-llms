@@ -2,7 +2,8 @@
 One-off import of the December 2026 classification of the whole catalog.
 
 Dry run by default: pass --apply to write. Safe to run again, because it only
-fills in repos that have no labels and never changes the old category or tags.
+fills in repos that have no labels and never changes the old category or tags. The daily
+job labels whatever is left, but only once this has finished.
 
 Usage:
     python import_labels.py results.jsonl [--hide names.txt] [--apply]
@@ -81,6 +82,10 @@ def main() -> None:
     for i in range(0, len(statements), BATCH):
         db.executemany(statements[i : i + BATCH])
         print(f"  {min(i + BATCH, len(statements))}/{len(statements)}")
+    db.execute("CREATE TABLE IF NOT EXISTS site_meta (key TEXT PRIMARY KEY, value TEXT NOT NULL)")
+    db.execute(
+        "INSERT INTO site_meta (key, value) VALUES (?, date('now')) "
+        "ON CONFLICT(key) DO UPDATE SET value = excluded.value", [rules.IMPORT_DONE_KEY])
     labelled, hidden = db.query(
         "SELECT COUNT(primary_category), COUNT(hidden_reason) FROM repos")[0]
     print(f"Done: {labelled} repos have labels, {hidden} are hidden.")

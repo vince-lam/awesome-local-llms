@@ -57,6 +57,10 @@ class Db:
         )
 
 
+def imported(db):
+    db.execute("INSERT INTO site_meta (key, value) VALUES (?, '2026-12-31')", [labels.IMPORT_DONE_KEY])
+
+
 class RulesTest(unittest.TestCase):
     def test_every_subcategory_maps_to_an_old_tag(self):
         self.assertEqual(set(labels.PARENTS), set(labels.OLD_TAGS))
@@ -102,6 +106,19 @@ class ColumnsTest(unittest.TestCase):
             db.query("SELECT primary_category, subcategories, formats, fields, hidden_reason FROM repos"),
             [[None, "[]", "[]", "[]", None]],
         )
+
+    def test_column_added_by_the_other_job_meanwhile_is_fine(self):
+        db = Db("CREATE TABLE repos (full_name TEXT); CREATE TABLE candidates (full_name TEXT);")
+        add = db.execute
+
+        def raced(sql, args=None):
+            add(sql, args)
+            add(sql, args)  # fails: duplicate column
+
+        with patch.object(db, "execute", raced), patch("builtins.print"):
+            labels.ensure_columns(db)
+        with patch.object(db, "query", return_value=[]), self.assertRaises(sqlite3.OperationalError):
+            labels.ensure_columns(db)
 
     def test_schema_file_already_has_every_column(self):
         db = Mock(wraps=Db())
@@ -167,6 +184,7 @@ class ClassifyTest(unittest.TestCase):
             db.query("SELECT primary_category, subcategories, formats, labelled_at FROM repos"),
             [[None, "[]", "[]", None]],
         )
+        imported(db)
         self.assertEqual([row[0] for row in classify.unlabelled_repos(db)], ["a/b"])
 
     def test_unlabelled_site_repo_is_filled_in_but_labels_are_never_replaced(self):
@@ -181,15 +199,40 @@ class ClassifyTest(unittest.TestCase):
         db.add_repo("a/labelled", "apps")
         db.add_repo("a/hidden")
         db.execute("UPDATE repos SET hidden_reason = 'not_on_github' WHERE name = 'hidden'")
+        imported(db)
         self.assertEqual(classify.unlabelled_repos(db), [])
 
-    def test_a_missing_import_does_not_pay_to_label_the_catalog(self):
+    def test_site_repos_wait_for_the_import_and_are_capped(self):
         db = Db()
         for name in ("a/b", "a/c"):
             db.add_repo(name)
-        with patch.object(classify, "MAX_UNLABELLED_REPOS", 1), patch("builtins.print"):
+        with patch("builtins.print"):
             self.assertEqual(classify.unlabelled_repos(db), [])
+        imported(db)
         self.assertEqual(len(classify.unlabelled_repos(db)), 2)
+        with patch.object(classify, "MAX_UNLABELLED_REPOS", 1):
+            self.assertEqual(len(classify.unlabelled_repos(db)), 1)
+
+    def test_limit_covers_new_candidates_and_site_repos_together(self):
+        db = Db()
+        db.add_candidate("a/new")
+        db.add_repo("A/New")
+        db.add_repo("a/site")
+        imported(db)
+        env = {"OPENAI_API_KEY": "x", "TURSO_DATABASE_URL": "x", "TURSO_AUTH_TOKEN": "x"}
+        for limit, expected in (("1", ["a/new"]), ("9", ["a/new", "a/site"])):
+            with (
+                TemporaryDirectory() as directory,
+                patch("sys.argv", ["classify.py", "--limit", limit, "--state-dir", directory]),
+                patch.dict("os.environ", env),
+                patch.object(classify, "TursoClient", return_value=db),
+                patch.object(classify, "github_token", return_value=None),
+                patch.object(luna_batch, "client"),
+                patch.object(classify, "_run_chunk", return_value=0) as run,
+                patch("builtins.print"),
+            ):
+                classify.main()
+            self.assertEqual([repo["full_name"] for repo in run.call_args.args[0]], expected)
 
 
 class RenameTest(unittest.TestCase):
@@ -197,14 +240,27 @@ class RenameTest(unittest.TestCase):
         db = Db()
         db.add_repo("old/project", old)
         db.add_repo("new/project", new)
+        self.reconcile(db)
+        return db.query("SELECT full_name, primary_category FROM repos")
+
+    def reconcile(self, db):
         frame = update_stats.pd.DataFrame(
             [
                 {"Owner": "new", "Repository Name": "project", "_requested_repo": name}
                 for name in ("old/project", "new/project")
             ]
         )
-        update_stats.reconcile_repository_names(db, frame)
-        return db.query("SELECT full_name, primary_category FROM repos")
+        with patch("builtins.print"):
+            update_stats.reconcile_repository_names(db, frame)
+
+    def test_merge_works_before_the_columns_exist(self):
+        db = Db()
+        for name in ("old/project", "new/project"):
+            db.add_repo(name)
+        for name in labels._REPO_COLUMNS:
+            db.execute(f"ALTER TABLE repos DROP COLUMN {name}")
+        self.reconcile(db)
+        self.assertEqual(db.query("SELECT full_name FROM repos"), [["new/project"]])
 
     def test_merge_keeps_labels_from_either_row(self):
         self.assertEqual(self.merged("apps", None), [["new/project", "apps"]])
@@ -212,7 +268,7 @@ class RenameTest(unittest.TestCase):
 
 
 class ReviewTest(unittest.TestCase):
-    def accept(self, slugs, stored=True):
+    def accept(self, slugs, stored=True, formats=None):
         db = Db()
         db.add_candidate(
             "a/b",
@@ -222,7 +278,7 @@ class ReviewTest(unittest.TestCase):
             labels=json.dumps(labels.normalise(RAW)) if stored else None,
         )
         with patch("builtins.print"):
-            review.cmd_accept(db, Namespace(repo="a/b", slugs=slugs))
+            review.cmd_accept(db, Namespace(repo="a/b", slugs=slugs, formats=formats))
         status, tags, new = db.query("SELECT status, suggested_subcategory, labels FROM candidates")[0]
         self.assertEqual(status, "accepted")
         return json.loads(tags), json.loads(new) if new else None
@@ -238,13 +294,41 @@ class ReviewTest(unittest.TestCase):
         self.assertEqual(tags[:2], ["personal", "gateway"])
 
     def test_new_slugs_work_without_stored_labels(self):
-        self.assertEqual(self.accept(["chat"], stored=False)[1]["category"], "apps")
+        with self.assertRaises(SystemExit):
+            self.accept(["chat"], stored=False)
+        new = self.accept(["chat"], stored=False, formats=["app"])[1]
+        self.assertEqual((new["category"], new["formats"]), ("apps", ["app"]))
 
     def test_old_slugs_leave_labelling_to_the_daily_run(self):
         self.assertEqual(self.accept(["agent-sdk"]), (["agent-sdk"], None))
 
 
 class ImportTest(unittest.TestCase):
+    def test_only_a_finished_import_lets_the_daily_job_label_the_rest(self):
+        db = Db()
+        db.add_repo("a/b")
+        db.add_repo("a/left")
+        with TemporaryDirectory() as directory:
+            path = Path(directory) / "results.jsonl"
+            path.write_text(json.dumps({**RAW, "asked": "a/b", "full_name": "a/b"}) + "\n")
+
+            def run(*args):
+                with (
+                    patch("sys.argv", ["import_labels.py", str(path), *args]),
+                    patch.object(import_labels, "get_db", return_value=db),
+                    patch("builtins.print"),
+                ):
+                    import_labels.main()
+                    return classify.unlabelled_repos(db)
+
+            self.assertEqual(run(), [])
+            self.assertEqual(db.query("SELECT COUNT(primary_category) FROM repos"), [[0]])
+            with patch.object(db, "executemany", side_effect=RuntimeError), self.assertRaises(RuntimeError):
+                run("--apply")
+            with patch("builtins.print"):
+                self.assertEqual(classify.unlabelled_repos(db), [])
+            self.assertEqual([row[0] for row in run("--apply")], ["a/left"])
+
     def test_plan_follows_renames_hides_missing_and_reports_the_rest(self):
         results = [{**RAW, "asked": "old/name", "full_name": "New/Name"}]
         db = Db()

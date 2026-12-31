@@ -5,7 +5,8 @@ there is no repos.json; the `repos` table is the single source of truth.
 - list                       Show classified candidates (highest stars first).
 - accept <repo> [slug ...]   Mark candidate 'accepted' (with the given or
                              suggested subcategory slug(s), main one first; use
-                             the slugs in labels.py). update_stats.py
+                             the slugs in labels.py, which win where an old
+                             slug has the same name). update_stats.py
                              promotes accepted candidates into the repos table on
                              its next run, so the repo starts getting snapshots.
 - reject <repo> ...          Mark candidate(s) 'rejected' so discovery never
@@ -108,6 +109,9 @@ def cmd_accept(db: TursoClient, args) -> None:
     if args.slugs and all(slug in rules.PARENTS for slug in args.slugs):
         new = json.loads(labels) if labels else {
             "version": rules.VERSION, "formats": [], "fields": []}
+        new["formats"] = args.formats or new["formats"]
+        if not new["formats"]:
+            sys.exit(f"Error: {full_name} has no stored formats - pass --formats, main one first.")
         new["subcategories"] = list(dict.fromkeys(args.slugs))[:3]
         new["category"] = rules.PARENTS[args.slugs[0]]
         labels = json.dumps(new)
@@ -179,6 +183,8 @@ def main() -> None:
     p_accept.add_argument("repo", help="owner/name")
     p_accept.add_argument("slugs", nargs="*", default=None,
                           help="Subcategory slug(s) (defaults to the LLM suggestion)")
+    p_accept.add_argument("--formats", nargs="+", choices=rules.FORMATS,
+                          help="Formats to go with new slugs (defaults to the LLM suggestion)")
 
     p_reject = sub.add_parser("reject", help="Reject candidate(s)")
     p_reject.add_argument("repos", nargs="+", help="one or more owner/name")

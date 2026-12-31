@@ -383,12 +383,26 @@ _CANDIDATE_COLUMNS = {"labels": "TEXT"}
 
 
 def ensure_columns(db) -> None:
+    def existing(table):
+        return {row[0] for row in db.query(f"SELECT name FROM pragma_table_info('{table}')")}
+
     for table, columns in (("repos", _REPO_COLUMNS), ("candidates", _CANDIDATE_COLUMNS)):
-        present = {row[0] for row in db.query(f"SELECT name FROM pragma_table_info('{table}')")}
+        present = existing(table)
         for name, definition in columns.items():
             if name not in present:
-                db.execute(f"ALTER TABLE {table} ADD COLUMN {name} {definition}")
+                try:
+                    db.execute(f"ALTER TABLE {table} ADD COLUMN {name} {definition}")
+                except Exception:
+                    # The other daily job may have added it a moment ago.
+                    if name not in existing(table):
+                        raise
+                    continue
                 print(f"Added {table}.{name}")
+
+
+# Set once import_labels.py has finished. Until then, labelling the catalog's repos
+# one by one would pay again for work that is already done.
+IMPORT_DONE_KEY = "labels_imported"
 
 
 # Never overwrites labels that are already there.
