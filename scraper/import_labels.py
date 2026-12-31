@@ -32,6 +32,7 @@ except ImportError:
     from apply_agent_skills_backfill import get_db
 
 BATCH = 100
+FIRST_VERSION = "2026-12"  # results that don't name the rules they were made with
 # The daily job pays to label what the import leaves, so an incomplete file must not pass.
 MAX_LEFT = 1000
 HIDDEN_REASON = "not_on_github"
@@ -50,7 +51,7 @@ def plan(names: list[str], results: list[dict], hide: list[str], day: str) -> tu
     for name in names:
         result = by_name.get(name.lower())
         if result:
-            labels = rules.normalise(result)
+            labels = {**rules.normalise(result), "version": result.get("version", FIRST_VERSION)}
             label.append((rules.LABEL_REPO_SQL, rules.label_repo_args(labels, name, day)))
         if name.lower() in hidden:
             take_off.append((HIDE_SQL, [HIDDEN_REASON, name]))

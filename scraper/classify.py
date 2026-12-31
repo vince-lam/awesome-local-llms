@@ -124,7 +124,7 @@ def _run_chunk(chunk, chunk_num, total_chunks, tool, system, tax, db, client, st
 
         # Confident classifications skip human review: 'accepted' goes live via
         # update_stats.py. The rest stay 'classified' for an optional manual look.
-        in_scope = labels["scope"] == "in_scope"
+        in_scope = labels["scope"] in ("in_scope", "builder_tool")
         if labels["confidence"] < AUTO_ACCEPT_CONFIDENCE:
             status = "classified"
         else:

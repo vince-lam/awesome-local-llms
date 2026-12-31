@@ -7,7 +7,8 @@ descriptions for visitors live in the web repo (src/lib/new-taxonomy.ts), and th
 reasons are in its docs/adr/0003. Change a slug in both places.
 
 The prompt was compared with separate labels for 150 repos, then used to label the whole
-catalog in December 2026. Raise VERSION when changing it, so that old and new
+catalog in December 2026 (version 2026-12). Version 2026-12-2 added Builder Tools for
+repos that are not about AI and left the rules for AI repos alone. Raise VERSION when changing it, so that old and new
 labels can be told apart.
 """
 
@@ -18,7 +19,7 @@ try:
 except ImportError:
     from classifier import KEYWORDS_FILE, MODEL, format_repo_prompt
 
-VERSION = "2026-12"
+VERSION = "2026-12-2"
 
 # (slug, name, rule, {subcategory slug: what belongs there})
 CATEGORIES = [
@@ -122,9 +123,25 @@ CATEGORIES = [
             "other": "health, education, home, games and anything else",
         },
     ),
+    (
+        "builder-tools",
+        "Builder Tools",
+        "Ordinary software, not about AI, that a developer or their agent can use",
+        {
+            "code-terminal": "git, terminals, shells, IDEs, testing, build tools, web and app frameworks, starter kits",
+            "databases-data": "databases, SQL clients, data pipelines, analytics, data-processing tools and data APIs",
+            "infrastructure-security": "deployment, cloud, containers, monitoring, networking, authentication, secrets, security testing",
+            "ui-design": "UI components, icons, charts, diagrams, CAD, 3D, image, video and audio editing",
+            "web-services": "scrapers, downloaders, messaging and other tools or API clients that reach an outside website, service or device",
+            "documents-content": "documents, office files, PDFs, notes, publishing, file conversion and text extraction",
+            "business-workflow": "workflow automation, low-code, project management, CRM, commerce, finance, marketing",
+        },
+    ),
 ]
 # The model tries the categories in this order and stops at the first match.
 ORDER = ["learn", "models-training", "inference", "skills-addons", "frameworks-tooling", "agents", "apps"]
+# Outside that walk: only for repos with scope builder_tool.
+BUILDER = "builder-tools"
 FORMATS = [
     "app",
     "cli",
@@ -153,7 +170,7 @@ FIELDS = [
     "robotics",
     "home",
 ]
-SCOPES = ["in_scope", "not_ai", "link_farm_or_advert", "api_reseller_or_account_prices", "jailbreak_kit"]
+SCOPES = ["in_scope", "builder_tool", "not_ai", "link_farm_or_advert", "api_reseller_or_account_prices", "jailbreak_kit"]
 
 PARENTS = {sub: slug for slug, _, _, subs in CATEGORIES for sub in subs}
 _PATHS = [f"{category}/{sub}" for sub, category in PARENTS.items()]
@@ -212,6 +229,13 @@ OLD_TAGS = {
     "finance": "domain-specific",
     "business": "domain-specific",
     "other": "domain-specific",
+    "code-terminal": "coding",
+    "databases-data": "data-analysis",
+    "infrastructure-security": "domain-specific",
+    "ui-design": "content-creation",
+    "web-services": "tools-integrations",
+    "documents-content": "productivity",
+    "business-workflow": "automation",
 }
 
 
@@ -221,13 +245,14 @@ def build_system_prompt(keywords: list[str]) -> str:
         "",
         "SCOPE. The directory covers all AI: LLMs, agents, vision, speech, robotics, classical machine learning and research code.",
         "Set scope to:",
-        "- not_ai: the project is not about AI. General databases, DevOps, desktop or developer tools with only incidental AI features are not_ai. An ordinary tool that adds an MCP server, agent skill, AI chat or other optional AI feature is still not_ai: ask whether it would be useful with the AI part removed. A tool built mainly for AI work is in scope, and so is an add-on whose only purpose is to connect an agent to an ordinary tool. When you pick not_ai still fill in the closest category.",
+        "- builder_tool: the project is not about AI, but a developer, or an AI agent working for one, could use it to build or run software, data, content or a business. General databases, DevOps, desktop or developer tools with only incidental AI features are builder_tool. An ordinary tool that adds an MCP server, agent skill, AI chat or other optional AI feature is still builder_tool: ask whether it would be useful with the AI part removed. A tool built mainly for AI work is in_scope, and so is an add-on whose only purpose is to connect an agent to an ordinary tool. It must be software someone can run, call or import: a CLI, API, library, server, editor or self-hosted service.",
+        "- not_ai: not about AI and not a builder_tool either. Personal and leisure apps (fitness, travel, music, games, home), wallpapers, themes and device tweaks, and guides, lists, courses or datasets on subjects other than AI. When you pick not_ai still fill in the closest category.",
         "- api_reseller_or_account_prices: lists or sells model API resale, relay stations, shared accounts or account prices.",
         "- jailbreak_kit: ready-made prompts or tools whose purpose is to unlock a model's refusals. Jailbreak research, benchmarks and defences are in_scope.",
         "- link_farm_or_advert: no real project, only links, adverts or downloads.",
         "- in_scope: everything else.",
         "",
-        "CATEGORY. Work down this list and stop at the first match:",
+        f"CATEGORY. If scope is builder_tool, the category is Builder Tools (slug: {BUILDER}), and no other scope may use it. Otherwise work down this list and stop at the first match:",
     ]
     by_slug = {c[0]: c for c in CATEGORIES}
     for i, s in enumerate(ORDER, 1):
@@ -260,7 +285,7 @@ def build_tool(keywords: list[str]) -> dict:
 
     properties = {
         "scope": {"type": "string", "enum": SCOPES},
-        "category_slug": {"type": "string", "enum": ORDER},
+        "category_slug": {"type": "string", "enum": [*ORDER, BUILDER]},
         "primary_subcategory": {
             "type": "string",
             "enum": _PATHS,
@@ -341,6 +366,11 @@ def normalise(raw: dict) -> dict:
         unknown = [value for value in values if value not in known]
         if unknown:
             raise ValueError(f"unknown labels {unknown}")
+    # Builder Tools never share subcategories with the AI categories.
+    is_tool = PARENTS[subcategories[0]] == BUILDER
+    if raw["scope"] in ("in_scope", "builder_tool") and is_tool != (raw["scope"] == "builder_tool"):
+        raise ValueError("scope and category disagree")
+    subcategories = [sub for sub in subcategories if (PARENTS[sub] == BUILDER) == is_tool]
     if not formats:
         raise ValueError("no format")
     confidence = raw["confidence"]

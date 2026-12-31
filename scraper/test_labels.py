@@ -73,6 +73,16 @@ class RulesTest(unittest.TestCase):
         self.assertEqual(result["category"], "skills-addons")
         self.assertEqual(result["subcategories"], ["connectors", "coding"])
 
+    def test_builder_tools_never_mix_with_ai_subcategories(self):
+        tool = {"scope": "builder_tool", "primary_subcategory": "builder-tools/databases-data"}
+        result = labels.normalise({**RAW, **tool})
+        self.assertEqual((result["category"], result["subcategories"]), ("builder-tools", ["databases-data"]))
+        result = labels.normalise({**RAW, "other_subcategories": ["builder-tools/databases-data", "agents/coding"]})
+        self.assertEqual(result["subcategories"], ["connectors", "coding"])
+        for raw in ({**RAW, **tool, "scope": "in_scope"}, {**RAW, "scope": "builder_tool"}):
+            with self.assertRaises(ValueError):
+                labels.normalise(raw)
+
     def test_unusable_answers_are_refused(self):
         for change in (
             {"scope": "maybe"},
@@ -154,6 +164,8 @@ class ClassifyTest(unittest.TestCase):
         self.assertEqual(self.status(), ["accepted", 1])
         self.assertEqual(self.status(confidence=0.5), ["classified", 0])
         self.assertEqual(self.status(scope="not_ai"), ["rejected", 1])
+        tool = {"scope": "builder_tool", "primary_subcategory": "builder-tools/databases-data"}
+        self.assertEqual(self.status(**tool), ["accepted", 1])
         self.assertEqual(self.status(scope="not_ai", confidence=0.5), ["classified", 0])
         self.assertEqual(self.status(stars=1000, scope="not_ai"), ["classified", 0])
         self.assertEqual(self.status(stars=1000), ["accepted", 1])
