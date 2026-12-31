@@ -16,6 +16,17 @@ CREATE TABLE IF NOT EXISTS repos (
   keywords    TEXT    NOT NULL DEFAULT '[]',    -- JSON array of keyword slugs (see scraper/data/keywords.json)
   platforms   TEXT    NOT NULL DEFAULT '[]',    -- JSON array
   backends    TEXT    NOT NULL DEFAULT '[]',    -- JSON array
+
+  -- New labels (slugs in scraper/labels.py), beside the old category and tags until
+  -- the site's switch to them is permanent. labels.py adds them to older databases.
+  primary_category TEXT,                        -- category slug, NULL = not labelled yet
+  subcategories    TEXT NOT NULL DEFAULT '[]',  -- JSON array of subcategory slugs, main one first
+  formats          TEXT NOT NULL DEFAULT '[]',  -- JSON array: what a user installs or reads, main one first
+  fields           TEXT NOT NULL DEFAULT '[]',  -- JSON array: the field the repo is made for, often empty
+  hidden_reason    TEXT,                        -- set to take a repo off the site and keep its history
+  labels_version   TEXT,                        -- labels.VERSION that produced the labels
+  labelled_at      TEXT,                        -- YYYY-MM-DD
+
   owner_type    TEXT,                           -- "User" or "Organization" (from GitHub API)
   owner_country    TEXT,                         -- ISO 3166-1 alpha-2 (e.g. "US"), "" = checked/no location, NULL = not yet fetched
   repo_created_at  TEXT,                         -- GitHub repo creation date (YYYY-MM-DD), NULL = not yet fetched
@@ -83,6 +94,7 @@ CREATE TABLE IF NOT EXISTS candidates (
   suggested_category    TEXT,                          -- category slug
   suggested_subcategory TEXT,                          -- JSON array of subcategory slugs (= repos.tags values)
   suggested_keywords    TEXT,                          -- JSON array of keyword slugs (= repos.keywords values)
+  labels                TEXT,                          -- JSON object from labels.normalise (new labels)
   confidence            REAL,                          -- 0.0–1.0
   reason                TEXT,                          -- one-line LLM justification
 
