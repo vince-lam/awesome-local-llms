@@ -109,7 +109,7 @@ def cmd_accept(db: TursoClient, args) -> None:
     if args.slugs and all(slug in rules.PARENTS for slug in args.slugs):
         new = json.loads(labels) if labels else {
             "version": rules.VERSION, "formats": [], "fields": []}
-        new["formats"] = args.formats or new["formats"]
+        new["formats"] = list(dict.fromkeys(args.formats or new["formats"]))[:3]
         if not new["formats"]:
             sys.exit(f"Error: {full_name} has no stored formats - pass --formats, main one first.")
         new["subcategories"] = list(dict.fromkeys(args.slugs))[:3]

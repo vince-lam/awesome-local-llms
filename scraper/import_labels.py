@@ -32,6 +32,8 @@ except ImportError:
     from apply_agent_skills_backfill import get_db
 
 BATCH = 100
+# The daily job pays to label what the import leaves, so an incomplete file must not pass.
+MAX_LEFT = 1000
 HIDDEN_REASON = "not_on_github"
 HIDE_SQL = "UPDATE repos SET hidden_reason = ? WHERE full_name = ? AND hidden_reason IS NULL"
 
@@ -73,6 +75,8 @@ def main() -> None:
     print(f"{len(names)} repos on the site: {len(label)} to label, {len(take_off)} to hide, "
           f"{len(left)} left for classify.py")
     print("  " + ", ".join(left[:20]))
+    if len(left) > MAX_LEFT:
+        raise SystemExit(f"Error: over {MAX_LEFT} repos have no result. Is {args.results} complete?")
     if not args.apply:
         print("Dry run only. Pass --apply to write.")
         return

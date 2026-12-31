@@ -296,8 +296,8 @@ class ReviewTest(unittest.TestCase):
     def test_new_slugs_work_without_stored_labels(self):
         with self.assertRaises(SystemExit):
             self.accept(["chat"], stored=False)
-        new = self.accept(["chat"], stored=False, formats=["app"])[1]
-        self.assertEqual((new["category"], new["formats"]), ("apps", ["app"]))
+        new = self.accept(["chat"], stored=False, formats=["app", "cli", "app", "library", "model"])[1]
+        self.assertEqual((new["category"], new["formats"]), ("apps", ["app", "cli", "library"]))
 
     def test_old_slugs_leave_labelling_to_the_daily_run(self):
         self.assertEqual(self.accept(["agent-sdk"]), (["agent-sdk"], None))
@@ -322,6 +322,8 @@ class ImportTest(unittest.TestCase):
                     return classify.unlabelled_repos(db)
 
             self.assertEqual(run(), [])
+            with patch.object(import_labels, "MAX_LEFT", 0), self.assertRaises(SystemExit):
+                run("--apply")
             self.assertEqual(db.query("SELECT COUNT(primary_category) FROM repos"), [[0]])
             with patch.object(db, "executemany", side_effect=RuntimeError), self.assertRaises(RuntimeError):
                 run("--apply")
