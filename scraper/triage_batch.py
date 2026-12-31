@@ -93,7 +93,7 @@ def cmd_pull(db: TursoClient, args) -> None:
 _WRITE_SQL = """
 UPDATE candidates
 SET    suggested_category = ?, suggested_subcategory = ?,
-       suggested_keywords = ?, confidence = ?, reason = ?, status = 'classified'
+       suggested_keywords = ?, confidence = ?, reason = ?, labels = NULL, status = 'classified'
 WHERE  full_name = ? AND status IN ('new', 'classified')
 """
 
