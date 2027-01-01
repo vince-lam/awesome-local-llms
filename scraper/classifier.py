@@ -172,9 +172,17 @@ def fetch_readme(session: requests.Session, full_name: str,
     except requests.RequestException:
         return None
 
-    if resp.status_code in (403, 429):
-        reset = int(resp.headers.get("X-RateLimit-Reset", time.time() + 60))
-        wait = max(0, reset - time.time()) + 5
+    if resp.status_code == 403 and "X-GitHub-SSO" in resp.headers:
+        # The organisation blocks our token, but anyone can read a public repo without one.
+        try:
+            resp = requests.get(url, headers=headers, timeout=30)
+        except requests.RequestException:
+            return None
+    elif resp.status_code in (403, 429):
+        # Only an empty hourly allowance needs the full wait.
+        wait = int(resp.headers.get("Retry-After", 60))
+        if resp.headers.get("X-RateLimit-Remaining") == "0":
+            wait = max(0, int(resp.headers.get("X-RateLimit-Reset", time.time() + 60)) - time.time()) + 5
         print(f"    Rate limited (readme) — sleeping {wait:.0f}s")
         time.sleep(wait)
         try:
