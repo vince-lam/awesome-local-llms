@@ -4,7 +4,7 @@ import unittest
 from unittest.mock import Mock, patch
 
 from scraper import discover
-from scraper.spam import owners_by_description, spam_signals
+from scraper.spam import owners_by_description, readme_signals, spam_signals
 
 TODAY = date(2026, 12, 30)
 LONG = "AI Manus is a general-purpose AI Agent system that supports tools"
@@ -45,6 +45,32 @@ class SpamSignalsTest(unittest.TestCase):
         self.assertEqual(signals(name="x/llama.cpp", forks=9, topics=bait[1:]), [])
         self.assertEqual(signals(name="x/mcp", forks=9, topics=["mcp-server", "mcp-client"]), [])
 
+    def test_copied_product_description(self):
+        self.assertEqual(len(signals(forks=9, description="strix — Adapted from a trending project")), 1)
+
+
+class ReadmeSignalsTest(unittest.TestCase):
+    def test_fake_repo_templates(self):
+        for readme in (
+            "## Navigation\n- [Requirements](#readme-section-1)",
+            "# Tool\n### \U0001f680 PowerShell Quick Install\n[](https://a.github.io/tool/)",
+            "# Tool\n### \u2328\ufe0f PowerShell Command Button",
+            '<img src="https://img.shields.io/badge/Type-Reference-7c3aed">',
+            '<a href="https://a.github.io/x/"><b>Essential Tutorial Docs</b></a>',
+            "[](https://github.com/a/b/releases/download/v1/b-x64.msi)\n"
+            "[](https://github.com/a/b/releases/download/v1/install.ps1)",
+        ):
+            with self.subTest(readme=readme):
+                self.assertEqual(len(readme_signals(readme)), 1)
+
+    def test_honest_readmes(self):
+        for readme in (
+            None, "", "# Tool\n## Install with PowerShell on Windows\nirm https://x.dev/install.ps1 | iex",
+            "## PowerShell\n[](https://github.com/a/b/releases/download/v1/b.msi)",
+        ):
+            with self.subTest(readme=readme):
+                self.assertEqual(readme_signals(readme), [])
+
 
 class Db:
     """In-memory stand-in for TursoClient, using the candidates schema."""
@@ -52,7 +78,7 @@ class Db:
     def __init__(self, candidates=()):
         self.db = sqlite3.connect(":memory:")
         self.db.executescript("""
-            CREATE TABLE repos (full_name TEXT);
+            CREATE TABLE repos (full_name TEXT, hidden_reason TEXT);
             CREATE TABLE candidates (
                 full_name TEXT UNIQUE, description TEXT, topics TEXT, language TEXT,
                 stars INTEGER, archived INTEGER, url TEXT, reason TEXT,
@@ -108,6 +134,15 @@ class DiscoverHoldTest(unittest.TestCase):
                 "a/still": item("a/still")}
         self.assertEqual(self.run_discover(db, [], live), {
             "a/early": "held", "a/clean": "new", "a/still": "held", "a/gone": "rejected"})
+
+    def test_new_repo_from_the_owner_of_a_hidden_fake_is_held(self):
+        db = Db([("Faker/waiting", "new", None)])
+        db.executemany([("INSERT INTO repos VALUES (?, ?)", row) for row in (
+            ("faker/old", "fake"), ("honest/gone", "not_on_github"))])
+        found = [item("Faker/new", forks=9), item("honest/new", forks=9)]
+        live = {"Faker/waiting": item("Faker/waiting", forks=9)}
+        self.assertEqual(self.run_discover(db, found, live), {
+            "Faker/waiting": "held", "Faker/new": "held", "honest/new": "new"})
 
     def test_dry_run_writes_nothing(self):
         db = Db([("a/gone", "held", "2026-12-16")])

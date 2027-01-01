@@ -16,7 +16,8 @@ NOT reset their status, so anything previously reviewed and marked 'rejected'
 stays rejected and never re-surfaces as new.
 
 Repos that look like fake-star or clone spam (see spam.py) are stored as 'held',
-which the classifier ignores. After HOLD_DAYS a held repo is rechecked every run: it
+which the classifier ignores. classify.py also holds repos with a fake-looking README.
+After HOLD_DAYS a held repo is rechecked every run: it
 moves to 'new' once no signal remains, or 'rejected' if GitHub has removed it. While
 a repo is held, decided_at records when the hold began.
 
@@ -370,7 +371,8 @@ def hold_ended(held_since: str | None, today: date) -> bool:
 
 
 def recheck(session: requests.Session, names: list[str], status: str,
-            owners: dict[str, set[str]], today: date) -> list[tuple[str, list]]:
+            owners: dict[str, set[str]], today: date,
+            fake_owners: frozenset[str]) -> list[tuple[str, list]]:
     """Check live GitHub data for tracked repos whose status is 'new' or 'held'.
 
     Removed repos are rejected. Others move between 'new' and 'held' to match
@@ -392,7 +394,7 @@ def recheck(session: requests.Session, names: list[str], status: str,
             print(f"  {full_name}: HTTP {resp.status_code} - still {status}")
             continue
         live = shape_candidate(resp.json())
-        signals = "; ".join(spam_signals(live, owners, today))
+        signals = "; ".join(spam_signals(live, owners, today, fake_owners))
         # GitHub follows renames; keep the tracked name so this row is updated.
         stmts.append(candidate_row({**live, "repo": full_name}, status, None, None))
         if signals and status == "new":
@@ -512,7 +514,9 @@ def main():
         [(name, description) for name, status, description, _ in tracked if status != "duplicate"]
         + [(c["repo"], c["description"]) for c in candidates]
     )
-    signals = {c["repo"]: spam_signals(c, owners, today) for c in candidates}
+    fake_owners = frozenset(row[0].split("/")[0].lower() for row in db.query(
+        "SELECT full_name FROM repos WHERE hidden_reason = 'fake'"))
+    signals = {c["repo"]: spam_signals(c, owners, today, fake_owners) for c in candidates}
     pending = {row[0].lower() for row in tracked if row[1] == "new"} | {
         c["repo"].lower() for c in new_candidates}
     held = [c for c in candidates if signals[c["repo"]] and c["repo"].lower() in pending]
@@ -542,8 +546,8 @@ def main():
             for c in held
         ]
         print(f"Rechecking {len(due)} ended holds and {len(waiting)} waiting repos missing from search")
-        stmts += recheck(session, due, "held", owners, today)
-        stmts += recheck(session, waiting, "new", owners, today)
+        stmts += recheck(session, due, "held", owners, today, fake_owners)
+        stmts += recheck(session, waiting, "new", owners, today, fake_owners)
         for i in range(0, len(stmts), 50):
             db.executemany(stmts[i:i + 50])
 

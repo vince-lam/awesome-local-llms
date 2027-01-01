@@ -2,9 +2,10 @@
 Pre-classifier spam signals for discovered repos.
 
 Fake-star campaigns publish many plausible-looking repos, so the classifier
-accepts them with high confidence. These checks use only GitHub metadata that the
-search API already returns. A match is suspicion, not proof: discover.py holds the
-repo and rechecks it later instead of rejecting it.
+accepts them with high confidence. spam_signals() uses only GitHub metadata that
+the search API already returns. readme_signals() runs in classify.py, which fetches
+READMEs anyway. A match is suspicion, not proof: the repo is held and rechecked
+later instead of rejected.
 """
 
 import re
@@ -33,6 +34,33 @@ SEO_WORDS = {
 }
 SEO_MIN_TOPICS = 2
 
+# Copies of real products from one network of accounts say this.
+COPY_DESCRIPTION = "adapted from a trending project"
+
+# Headings, links and badges that fake-repo generators leave in their READMEs. None
+# matched an honest repo among 23,700 READMEs in January 2027.
+README_TEMPLATES = {
+    "numbered section links": re.compile(r"\(#readme-section-\d"),
+    "PowerShell install button": re.compile(
+        r"^#{1,4} [^\w\n]{0,8}PowerShell (Setup|Install|Installer|Command|Quick Install)( Button)?\s*$",
+        re.I | re.M),
+    "Windows reference page": re.compile(r"badge/Type-Reference|reference page banner", re.I),
+    "tutorial docs link": re.compile(r"Essential Tutorial Docs|t\.me/DHSpojia", re.I),
+}
+# An installer to run and a script to paste, both from the repo's own releases.
+INSTALLER = re.compile(r"/releases/download/[^\s)\"]{1,80}\.msi", re.I)
+INSTALL_SCRIPT = re.compile(r"/releases/download/[^\s)\"]{1,80}install\.ps1", re.I)
+
+
+def readme_signals(readme: str | None) -> list[str]:
+    """Reasons to distrust a repo from the start of its README; empty when none apply."""
+    text = readme or ""
+    signals = [f"fake-repo README: {name}" for name, pattern in README_TEMPLATES.items()
+               if pattern.search(text)]
+    if INSTALLER.search(text) and INSTALL_SCRIPT.search(text):
+        signals.append("README pushes a Windows installer and script")
+    return signals
+
 
 def clone_key(description: str | None) -> str | None:
     """Comparable description, or None when too short to be evidence."""
@@ -50,9 +78,14 @@ def owners_by_description(repos) -> dict[str, set[str]]:
     return owners
 
 
-def spam_signals(repo: dict, owners: dict[str, set[str]], today: date) -> list[str]:
+def spam_signals(repo: dict, owners: dict[str, set[str]], today: date,
+                 fake_owners: frozenset[str] = frozenset()) -> list[str]:
     """Reasons to distrust a repo; empty when none apply."""
     signals = []
+    if repo["repo"].split("/")[0].lower() in fake_owners:
+        signals.append("owner has another repo hidden as fake")
+    if COPY_DESCRIPTION in (repo["description"] or "").lower():
+        signals.append(f"described as {COPY_DESCRIPTION}")
     age = (today - date.fromisoformat(repo["created_at"][:10])).days
 
     if (repo["forks"] == 0 and repo["stars"] >= NO_FORK_MIN_STARS
