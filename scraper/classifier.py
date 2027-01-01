@@ -172,9 +172,21 @@ def fetch_readme(session: requests.Session, full_name: str,
     except requests.RequestException:
         return None
 
-    if resp.status_code in (403, 429):
-        reset = int(resp.headers.get("X-RateLimit-Reset", time.time() + 60))
-        wait = max(0, reset - time.time()) + 5
+    if resp.status_code == 403 and "X-GitHub-SSO" in resp.headers:
+        # The organisation blocks our token, but anyone can read a public repo without one.
+        try:
+            # The empty auth stops requests adding a login saved in ~/.netrc.
+            resp = requests.get(url, headers=headers, auth=lambda request: request, timeout=30)
+        except requests.RequestException:
+            return None
+        if resp.status_code == 404:  # No README, or the repo is private now.
+            return None
+    elif resp.status_code in (403, 429):
+        # Only an empty hourly allowance needs the full wait.
+        asked = resp.headers.get("Retry-After", "")
+        wait = int(asked) if asked.isdigit() else 60
+        if resp.headers.get("X-RateLimit-Remaining") == "0":
+            wait = max(0, int(resp.headers.get("X-RateLimit-Reset", time.time() + 60)) - time.time()) + 5
         print(f"    Rate limited (readme) — sleeping {wait:.0f}s")
         time.sleep(wait)
         try:

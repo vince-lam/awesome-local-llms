@@ -1,8 +1,46 @@
 import json
 import unittest
 from pathlib import Path
+from types import SimpleNamespace
+from unittest.mock import Mock, patch
 
+from scraper import classifier
 from scraper.classifier import Taxonomy, build_system_prompt, normalise_result
+
+
+class FetchReadmeTest(unittest.TestCase):
+    def fetch(self, *responses, anonymous=None):
+        """The README, the seconds slept, and the calls made without a token."""
+        made = [SimpleNamespace(status_code=code, headers=headers, ok=code < 400, text=text)
+                for code, headers, text in responses]
+        session = Mock(get=Mock(side_effect=made))
+        public = SimpleNamespace(status_code=anonymous or 0, headers={}, ok=anonymous == 200, text="public")
+        with patch.object(classifier.time, "sleep") as sleep, \
+             patch.object(classifier.time, "time", return_value=1000), \
+             patch.object(classifier.requests, "get", return_value=public) as get, patch("builtins.print"):
+            readme = classifier.fetch_readme(session, "acme/tool")
+        return readme, [call.args[0] for call in sleep.call_args_list], get.call_args_list
+
+    def test_a_repo_that_blocks_the_token_is_read_without_it(self):
+        blocked = (403, {"X-GitHub-SSO": "required", "X-RateLimit-Remaining": "4000", "X-RateLimit-Reset": "4600"}, "")
+        readme, slept, calls = self.fetch(blocked, anonymous=200)
+        self.assertEqual((readme, slept, len(calls)), ("public", [], 1))
+        self.assertNotIn("Authorization", calls[0].kwargs["headers"])
+        request = SimpleNamespace(headers={})
+        self.assertEqual(calls[0].kwargs["auth"](request).headers, {})
+        for status in (403, 404):
+            self.assertEqual(self.fetch(blocked, anonymous=status)[:2], (None, []))
+
+    def test_waits_only_as_long_as_the_limit_needs(self):
+        ok = (200, {}, "read")
+        for headers, seconds in [
+            ({"X-RateLimit-Remaining": "0", "X-RateLimit-Reset": "4600"}, 3605),
+            ({"Retry-After": "30", "X-RateLimit-Remaining": "4000", "X-RateLimit-Reset": "4600"}, 30),
+            ({"X-RateLimit-Remaining": "4000", "X-RateLimit-Reset": "4600"}, 60),
+            ({"Retry-After": "Fri, 01 Jan 2027 12:00:00 GMT"}, 60),
+        ]:
+            with self.subTest(headers):
+                self.assertEqual(self.fetch((403, headers, ""), ok), ("read", [seconds], []))
 
 
 class AgentSkillsTaxonomyTest(unittest.TestCase):
