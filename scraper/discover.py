@@ -149,6 +149,29 @@ TOPIC_SEARCHES = [
     "topic:llm-course",
     "topic:generative-ai-course",
     "topic:machine-learning-roadmap",
+    # Coding agents and their add-ons
+    "topic:claude-code",
+    "topic:claude-skills",
+    "topic:agent-skills",
+    "topic:codex",
+    "topic:opencode",
+    "topic:openclaw",
+    "topic:agents",
+    "topic:ai-agents",
+    "topic:agent-memory",
+    # Speech, image and video
+    "topic:speech-recognition",
+    "topic:speech-to-text",
+    "topic:voice-cloning",
+    "topic:video-generation",
+    "topic:text-to-video",
+    "topic:diffusion-models",
+    "topic:stable-diffusion",
+    "topic:comfyui",
+    # Broader AI (higher star floor; the classifier rejects non-AI repos)
+    "topic:machine-learning stars:>1000",
+    "topic:deep-learning stars:>1000",
+    "topic:computer-vision stars:>1000",
 ]
 
 # Name/description keyword searches for known gap areas.
@@ -200,6 +223,17 @@ KEYWORD_SEARCHES = [
     "llm tutorial in:name,description stars:>300 is:public",
     "llm roadmap in:name,description stars:>300 is:public",
     "llm from scratch in:name,description stars:>500 is:public",
+    # Gap areas found by the December 2026 recall check
+    "claude code in:name,description stars:>100 is:public",
+    "codex in:name,description stars:>100 is:public",
+    "agent skills in:name,description stars:>100 is:public",
+    "agent sandbox in:name,description stars:>100 is:public",
+    "agent memory in:name,description stars:>100 is:public",
+    "ai pentest in:name,description stars:>100 is:public",
+    "text to speech in:name,description stars:>300 is:public",
+    "speech recognition in:name,description stars:>300 is:public",
+    "video generation in:name,description stars:>300 is:public",
+    "image generation in:name,description stars:>300 is:public",
 ]
 
 # Recency searches close the one gap the topic/keyword sweep has: a repo that
@@ -322,7 +356,8 @@ def search_repos(session: requests.Session, query: str, min_stars: int, max_page
 
         data = resp.json()
         items = data.get("items", [])
-        results.extend(items)
+        # The token may see private repos; their details must not reach the classifier.
+        results.extend(item for item in items if not item.get("private"))
 
         remaining = int(resp.headers.get("X-RateLimit-Remaining", 30))
         if remaining < 5:
