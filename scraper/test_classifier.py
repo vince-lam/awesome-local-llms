@@ -26,7 +26,10 @@ class FetchReadmeTest(unittest.TestCase):
         readme, slept, calls = self.fetch(blocked, anonymous=200)
         self.assertEqual((readme, slept, len(calls)), ("public", [], 1))
         self.assertNotIn("Authorization", calls[0].kwargs["headers"])
-        self.assertEqual(self.fetch(blocked, anonymous=403)[:2], (None, []))
+        request = SimpleNamespace(headers={})
+        self.assertEqual(calls[0].kwargs["auth"](request).headers, {})
+        for status in (403, 404):
+            self.assertEqual(self.fetch(blocked, anonymous=status)[:2], (None, []))
 
     def test_waits_only_as_long_as_the_limit_needs(self):
         ok = (200, {}, "read")
@@ -34,6 +37,7 @@ class FetchReadmeTest(unittest.TestCase):
             ({"X-RateLimit-Remaining": "0", "X-RateLimit-Reset": "4600"}, 3605),
             ({"Retry-After": "30", "X-RateLimit-Remaining": "4000", "X-RateLimit-Reset": "4600"}, 30),
             ({"X-RateLimit-Remaining": "4000", "X-RateLimit-Reset": "4600"}, 60),
+            ({"Retry-After": "Fri, 01 Jan 2027 12:00:00 GMT"}, 60),
         ]:
             with self.subTest(headers):
                 self.assertEqual(self.fetch((403, headers, ""), ok), ("read", [seconds], []))
