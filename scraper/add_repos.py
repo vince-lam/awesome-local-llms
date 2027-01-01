@@ -5,7 +5,9 @@ on the site.
 
 Dry run by default: pass --apply to write. Safe to run again, because it never
 changes a repo that is already tracked. Run it before the wider searches go live,
-or the daily job pays to label these repos again.
+or the daily job pays to label these repos again, and not while discover.py is running,
+because both write to the same table. It expects lists that have already been through
+the spam checks, with current GitHub names.
 
 Usage:
     python add_repos.py results.jsonl --add add.txt [--reject reject.tsv] [--hold hold.tsv] [--apply]
@@ -93,13 +95,22 @@ def plan(add: list[str], reject: dict[str, str], hold: dict[str, str], results: 
             unlabelled.append(name)
             continue
         labels = {**rules.normalise(result), "version": result.get("version", FIRST_VERSION)}
-        if labels["scope"] not in ("in_scope", "builder_tool"):
-            insert(name, "rejected", f"{labels['scope']}: {labels['reason']}", labels)
-        elif labels["confidence"] < AUTO_ACCEPT_CONFIDENCE:
-            insert(name, "classified", labels["reason"], labels)
+        # These repos were picked to be added, so a doubtful label gets a manual look.
+        if (labels["scope"] not in ("in_scope", "builder_tool")
+                or labels["confidence"] < AUTO_ACCEPT_CONFIDENCE):
+            insert(name, "classified", f"{labels['scope']}: {labels['reason']}", labels)
         else:
             insert(name, "accepted", labels["reason"], labels)
     return statements, counts, unlabelled
+
+
+def find_conflicts(reject: dict[str, str], hold: dict[str, str],
+                   status: dict[str, str]) -> list[str]:
+    """Listed repos that are tracked already with a status that could put them on the site."""
+    lists = [(name, ("rejected", "hidden")) for name in reject]
+    lists += [(name, ("held", "rejected", "hidden")) for name in hold]
+    return [f"{name} ({status[name.lower()]})" for name, fine in lists
+            if status.get(name.lower(), fine[0]) not in fine]
 
 
 def main() -> None:
@@ -118,14 +129,18 @@ def main() -> None:
 
     db = get_db()
     on_site = db.query("SELECT full_name, hidden_reason FROM repos")
-    tracked = {row[0].lower() for row in on_site}
-    tracked |= {row[0].lower() for row in db.query("SELECT full_name FROM candidates")}
+    status = {name.lower(): value for name, value in
+              db.query("SELECT full_name, status FROM candidates")}
+    status.update({name.lower(): "hidden" if hidden else "on the site" for name, hidden in on_site})
     fake_owners = {name.split("/")[0].lower() for name, hidden in on_site if hidden == "fake"}
     statements, counts, unlabelled = plan(
         add, reject, hold, read_results(args.results.read_text(encoding="utf-8")),
-        tracked, fake_owners, load_taxonomy().sub_to_cat, date.today().isoformat())
+        set(status), fake_owners, load_taxonomy().sub_to_cat, date.today().isoformat())
     print(", ".join(f"{n} {status}" for status, n in counts.most_common()))
     print(f"{len(unlabelled)} left for the daily job: {', '.join(unlabelled[:20])}")
+    conflicts = find_conflicts(reject, hold, status)
+    if conflicts:
+        raise SystemExit(f"Error: decide these by hand first, they are tracked already: {', '.join(conflicts)}")
     if not args.apply:
         print("Dry run only. Pass --apply to write.")
         return

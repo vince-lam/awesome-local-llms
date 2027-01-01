@@ -37,8 +37,8 @@ class AddReposTest(unittest.TestCase):
     def test_only_confident_in_scope_repos_are_accepted(self):
         counts, unlabelled = run(
             self.db, add=["a/unsure", "a/other", "a/none"],
-            results=[result("a/unsure", confidence=0.5), result("a/other", scope="not_ai")])
-        self.assertEqual(self.status(), {"a/unsure": "classified", "a/other": "rejected"})
+            results=[result("a/unsure", confidence=0.5), result("a/other", scope="not_ai", stars=50)])
+        self.assertEqual(self.status(), {"a/unsure": "classified", "a/other": "classified"})
         self.assertEqual(unlabelled, ["a/none"])
         self.assertEqual(
             self.db.query("SELECT decided_at FROM candidates WHERE full_name = 'a/unsure'"), [[None]])
@@ -50,6 +50,15 @@ class AddReposTest(unittest.TestCase):
         self.assertEqual(self.status(), {"a/fake": "rejected", "a/wait": "held", "Bad/new": "held"})
         self.assertEqual(
             self.db.query("SELECT DISTINCT decided_at FROM candidates"), [["2027-01-01"]])
+
+    def test_tracked_repo_that_could_go_live_blocks_its_rejection(self):
+        status = {"a/new": "new", "a/live": "on the site", "a/held": "held", "a/done": "rejected",
+                  "a/hidden": "hidden"}
+        self.assertEqual(
+            add_repos.find_conflicts(
+                dict.fromkeys(["A/new", "a/live", "a/held", "a/done", "a/hidden", "a/unknown"], "x"),
+                dict.fromkeys(["a/held", "a/new", "a/unknown"], "x"), status),
+            ["A/new (new)", "a/live (on the site)", "a/held (held)", "a/new (new)"])
 
     def test_tracked_repos_are_left_alone(self):
         self.db.add_candidate("A/b", status="rejected")
