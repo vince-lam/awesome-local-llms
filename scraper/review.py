@@ -107,6 +107,8 @@ def cmd_accept(db: TursoClient, args) -> None:
     valid_subs = set(tax.subcategory_slugs)
 
     if args.slugs and all(slug in rules.PARENTS for slug in args.slugs):
+        if len({rules.PARENTS[slug] == rules.BUILDER for slug in args.slugs}) > 1:
+            sys.exit("Error: Builder Tools subcategories can't be mixed with the others.")
         new = json.loads(labels) if labels else {
             "version": rules.VERSION, "formats": [], "fields": []}
         new["formats"] = list(dict.fromkeys(args.formats or new["formats"]))[:3]

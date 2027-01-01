@@ -278,6 +278,15 @@ class RenameTest(unittest.TestCase):
         self.assertEqual(self.merged("apps", None), [["new/project", "apps"]])
         self.assertEqual(self.merged("apps", "agents"), [["new/project", "agents"]])
 
+    def test_merge_keeps_a_repo_hidden_unless_it_was_only_missing(self):
+        for reason, kept in (("api_reseller", "api_reseller"), ("not_on_github", None)):
+            db = Db()
+            db.add_repo("old/project")
+            db.add_repo("new/project")
+            db.execute("UPDATE repos SET hidden_reason = ? WHERE full_name = 'old/project'", [reason])
+            self.reconcile(db)
+            self.assertEqual(db.query("SELECT full_name, hidden_reason FROM repos"), [["new/project", kept]])
+
 
 class ReviewTest(unittest.TestCase):
     def accept(self, slugs, stored=True, formats=None):
@@ -310,6 +319,11 @@ class ReviewTest(unittest.TestCase):
             self.accept(["chat"], stored=False)
         new = self.accept(["chat"], stored=False, formats=["app", "cli", "app", "library", "model"])[1]
         self.assertEqual((new["category"], new["formats"]), ("apps", ["app", "cli", "library"]))
+
+    def test_builder_tools_are_not_mixed_with_other_slugs(self):
+        with self.assertRaises(SystemExit):
+            self.accept(["code-terminal", "chat"])
+        self.assertEqual(self.accept(["code-terminal", "ui-design"])[1]["category"], "builder-tools")
 
     def test_old_slugs_leave_labelling_to_the_daily_run(self):
         self.assertEqual(self.accept(["agent-sdk"]), (["agent-sdk"], None))
