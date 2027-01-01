@@ -4,7 +4,9 @@ there is no repos.json; the `repos` table is the single source of truth.
 
 - list                       Show classified candidates (highest stars first).
 - accept <repo> [slug ...]   Mark candidate 'accepted' (with the given or
-                             suggested subcategory slug(s)). update_stats.py
+                             suggested subcategory slug(s), main one first; use
+                             the slugs in labels.py, which win where an old
+                             slug has the same name). update_stats.py
                              promotes accepted candidates into the repos table on
                              its next run, so the repo starts getting snapshots.
 - reject <repo> ...          Mark candidate(s) 'rejected' so discovery never
@@ -28,8 +30,14 @@ import json
 import os
 import sys
 
-from turso import TursoClient
-from classifier import load_taxonomy
+try:
+    from . import labels as rules
+    from .turso import TursoClient
+    from .classifier import load_taxonomy
+except ImportError:
+    import labels as rules
+    from turso import TursoClient
+    from classifier import load_taxonomy
 
 
 def get_db() -> TursoClient:
@@ -59,7 +67,7 @@ def _parse_json_list(value) -> list[str]:
 def cmd_list(db: TursoClient, args) -> None:
     rows = db.query("""
         SELECT full_name, stars, confidence, suggested_category,
-               suggested_subcategory, reason
+               suggested_subcategory, reason, labels
         FROM   candidates
         WHERE  status = 'classified'
         ORDER BY stars DESC
@@ -68,11 +76,15 @@ def cmd_list(db: TursoClient, args) -> None:
     shown = 0
     print(f"{'Stars':>7}  {'Conf':>4}  {'Category':<16}  {'Subcategories':<26}  Repo")
     print("-" * 96)
-    for full_name, stars, confidence, category, sub, reason in rows:
+    for full_name, stars, confidence, category, sub, reason, labels in rows:
         if min_conf is not None and (confidence or 0) < min_conf:
             continue
         shown += 1
-        subs = ", ".join(_parse_json_list(sub))
+        if labels:
+            new = json.loads(labels)
+            category, subs = new["category"], ", ".join(new["subcategories"])
+        else:
+            subs = ", ".join(_parse_json_list(sub))
         print(f"{stars or 0:>7,}  {confidence or 0:>4.2f}  {category or '':<16}  {subs:<26}  {full_name}")
         if reason:
             print(f"{'':>7}  {'':>4}  {'':<16}  ↳ {reason}")
@@ -83,16 +95,34 @@ def cmd_list(db: TursoClient, args) -> None:
 def cmd_accept(db: TursoClient, args) -> None:
     full_name = args.repo
     rows = db.query(
-        "SELECT suggested_category, suggested_subcategory, suggested_keywords, status "
+        "SELECT suggested_category, suggested_subcategory, labels "
         "FROM candidates WHERE full_name = ?",
         [full_name],
     )
     if not rows:
         sys.exit(f"Error: {full_name} is not a candidate.")
-    sug_category, sug_sub, sug_keywords, status = rows[0]
+    sug_category, sug_sub, labels = rows[0]
 
     tax = load_taxonomy()
     valid_subs = set(tax.subcategory_slugs)
+
+    if args.slugs and all(slug in rules.PARENTS for slug in args.slugs):
+        if len({rules.PARENTS[slug] == rules.BUILDER for slug in args.slugs}) > 1:
+            sys.exit("Error: Builder Tools subcategories can't be mixed with the others.")
+        new = json.loads(labels) if labels else {
+            "version": rules.VERSION, "formats": [], "fields": []}
+        new["formats"] = list(dict.fromkeys(args.formats or new["formats"]))[:3]
+        if not new["formats"]:
+            sys.exit(f"Error: {full_name} has no stored formats - pass --formats, main one first.")
+        new["subcategories"] = list(dict.fromkeys(args.slugs))[:3]
+        new["category"] = rules.PARENTS[args.slugs[0]]
+        labels = json.dumps(new)
+        sug_category, old_tags = rules.old_labels(new, tax.sub_to_cat)
+        sug_sub, args.slugs = json.dumps(old_tags), None
+    elif args.slugs:
+        # Old slugs say nothing about the new labels: classify.py adds those once
+        # the repo is on the site.
+        labels = None
 
     subcategories = args.slugs or _parse_json_list(sug_sub)
     if not subcategories:
@@ -110,9 +140,9 @@ def cmd_accept(db: TursoClient, args) -> None:
     # Persist any slug override on the candidate so update_stats.py promotes the
     # repo with the accepted taxonomy, then flip it to 'accepted'.
     db.execute(
-        "UPDATE candidates SET suggested_category = ?, suggested_subcategory = ?, "
+        "UPDATE candidates SET suggested_category = ?, suggested_subcategory = ?, labels = ?, "
         "status = 'accepted', decided_at = date('now') WHERE full_name = ?",
-        [category, json.dumps(subcategories), full_name],
+        [category, json.dumps(subcategories), labels, full_name],
     )
     print(f"Accepted {full_name} [{category}] {', '.join(subcategories)}. "
           f"update_stats.py will promote it into the repos table on its next run.")
@@ -155,12 +185,15 @@ def main() -> None:
     p_accept.add_argument("repo", help="owner/name")
     p_accept.add_argument("slugs", nargs="*", default=None,
                           help="Subcategory slug(s) (defaults to the LLM suggestion)")
+    p_accept.add_argument("--formats", nargs="+", choices=rules.FORMATS,
+                          help="Formats to go with new slugs (defaults to the LLM suggestion)")
 
     p_reject = sub.add_parser("reject", help="Reject candidate(s)")
     p_reject.add_argument("repos", nargs="+", help="one or more owner/name")
 
     args = parser.parse_args()
     db = get_db()
+    rules.ensure_columns(db)
 
     if args.command == "list":
         cmd_list(db, args)

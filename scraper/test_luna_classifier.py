@@ -5,7 +5,7 @@ from types import SimpleNamespace
 import unittest
 from unittest.mock import Mock, patch
 
-from scraper import classifier, classify, luna_batch, benchmark_luna
+from scraper import classifier, classify, labels, luna_batch, benchmark_luna
 
 
 class LunaClassifierTest(unittest.TestCase):
@@ -13,14 +13,19 @@ class LunaClassifierTest(unittest.TestCase):
         self.tax = classifier.load_taxonomy()
         self.raw = {"category_slug": "ai-engineering", "subcategory_slugs": ["agent-sdk", "coding"],
                     "keyword_slugs": [], "confidence": .9, "reason": "An agent toolkit."}
+        self.new = {"scope": "in_scope", "category_slug": "frameworks-tooling",
+                    "primary_subcategory": "frameworks-tooling/agent-frameworks",
+                    "other_subcategories": ["agents/coding"], "formats": ["library"], "domains": [],
+                    "keyword_slugs": [], "confidence": .9, "reason": "An agent toolkit."}
 
     def response(self, finish="tool_calls", raw=None):
         return {"choices": [{"finish_reason": finish, "message": {"tool_calls": [
             {"function": {"name": "classify_repo", "arguments": json.dumps(self.raw if raw is None else raw)}}]}}]}
 
     def request(self):
-        return classify._build_request("owner/repo", classifier.build_tool(self.tax),
-                                       classifier.build_system_prompt(self.tax),
+        keywords = labels.load_keywords()
+        return classify._build_request("owner/repo", labels.build_tool(keywords),
+                                       labels.build_system_prompt(keywords),
                                        {"full_name": "owner/repo", "readme": "README context"})
 
     def test_request_preserves_context_schema_and_disables_reasoning(self):
@@ -83,15 +88,19 @@ class LunaClassifierTest(unittest.TestCase):
         with TemporaryDirectory() as directory:
             path = Path(directory) / "batch.json"
             luna_batch.save(path, {"id": "saved", "requests": [self.request()]})
-            rows = [{"custom_id": "owner/repo", "response": {"status_code": 200, "body": self.response()}}]
+            rows = [{"custom_id": "owner/repo",
+                     "response": {"status_code": 200, "body": self.response(raw=self.new)}}]
             db, api = Mock(), Mock()
             with patch.object(luna_batch, "collect", return_value=rows), patch.object(luna_batch, "submit") as submit:
                 done = classify._run_chunk([], 1, 1, None, None, self.tax, db, api, path)
             submit.assert_not_called()
             self.assertEqual(done, 1)
-            self.assertEqual(db.execute.call_args.args[1][-1], "owner/repo")
-            self.assertEqual(db.execute.call_args.args[1][5], "accepted")
-            self.assertIn("status = 'new'", db.execute.call_args.args[0])
+            candidate, repo = (call.args for call in db.execute.call_args_list)
+            self.assertEqual(candidate[1][-1], "owner/repo")
+            self.assertIn("accepted", candidate[1])
+            self.assertIn("status = 'new'", candidate[0])
+            self.assertEqual(repo[1][0], "frameworks-tooling")
+            self.assertEqual(repo[1][-1], "owner/repo")
             self.assertFalse(path.exists())
 
     def test_pending_batch_keeps_state_and_does_not_write(self):
@@ -108,7 +117,7 @@ class LunaClassifierTest(unittest.TestCase):
         with TemporaryDirectory() as directory:
             path = Path(directory) / "batch.json"
             luna_batch.save(path, {"id": "saved", "requests": [self.request()]})
-            rows = [{"custom_id": "other/repo", "response": {"status_code": 200, "body": self.response()}},
+            rows = [{"custom_id": "other/repo", "response": {"status_code": 200, "body": self.response(raw=self.new)}},
                     {"custom_id": "owner/repo", "response": {"status_code": 200, "body": self.response("length")}},
                     {"custom_id": "owner/repo", "error": {"code": "batch_expired"}}]
             db = Mock()

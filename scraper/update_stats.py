@@ -38,6 +38,11 @@ try:
 except ImportError:
     _pycountry = None  # type: ignore[assignment]
 
+try:
+    from .labels import ensure_columns
+except ImportError:
+    from labels import ensure_columns
+
 GRAPHQL_URL = "https://api.github.com/graphql"
 BATCH_SIZE = 25
 
@@ -186,14 +191,21 @@ class TursoClient:
 # platforms/backends from their column defaults ('[]'); existing rows are left
 # untouched (DO NOTHING) so curated platforms/backends are never clobbered.
 _PROMOTE_ACCEPTED_SQL = """
-INSERT INTO repos (full_name, owner, name, url, category, tags, keywords)
+INSERT INTO repos (full_name, owner, name, url, category, tags, keywords,
+                   primary_category, subcategories, formats, fields, labels_version, labelled_at)
 SELECT full_name,
        substr(full_name, 1, instr(full_name, '/') - 1),
        substr(full_name, instr(full_name, '/') + 1),
        'https://github.com/' || full_name,
        suggested_category,
        COALESCE(suggested_subcategory, '[]'),
-       COALESCE(suggested_keywords, '[]')
+       COALESCE(suggested_keywords, '[]'),
+       json_extract(labels, '$.category'),
+       COALESCE(json_extract(labels, '$.subcategories'), '[]'),
+       COALESCE(json_extract(labels, '$.formats'), '[]'),
+       COALESCE(json_extract(labels, '$.fields'), '[]'),
+       json_extract(labels, '$.version'),
+       CASE WHEN labels IS NOT NULL THEN date('now') END
 FROM   candidates
 WHERE  status = 'accepted'
 ON CONFLICT(full_name) DO NOTHING
@@ -330,6 +342,7 @@ def promote_accepted_candidates(db: TursoClient) -> None:
     Curated platforms/backends on existing rows are preserved (DO NOTHING);
     freshly-promoted rows start with empty platforms/backends.
     """
+    ensure_columns(db)
     before = db.query("SELECT COUNT(*) FROM repos")[0][0]
     db.execute(_PROMOTE_ACCEPTED_SQL)
     after = db.query("SELECT COUNT(*) FROM repos")[0][0]
@@ -404,6 +417,7 @@ def reconcile_repository_names(db: TursoClient, df: pd.DataFrame) -> pd.DataFram
     Keep the canonical row when present. Its snapshot wins on overlapping dates;
     copy all other history and union curated tags before retiring the alias.
     """
+    ensure_columns(db)
     for _, row in df.iterrows():
         old = row.get("_requested_repo")
         canonical = f"{row['Owner']}/{row['Repository Name']}"
@@ -429,6 +443,11 @@ def reconcile_repository_names(db: TursoClient, df: pd.DataFrame) -> pd.DataFram
             statements.extend([
                 ("UPDATE repos SET category = COALESCE(NULLIF(category, ''), ?), tags = ?, keywords = ?, platforms = ?, backends = ?, added_at = MIN(added_at, (SELECT added_at FROM repos WHERE id = ?)) WHERE id = ?",
                  [source[2], *merged, source[0], target[0]]),
+                ("UPDATE repos SET (primary_category, subcategories, formats, fields, labels_version, labelled_at) = (SELECT primary_category, subcategories, formats, fields, labels_version, labelled_at FROM repos WHERE id = ?) WHERE id = ? AND primary_category IS NULL",
+                 [source[0], target[0]]),
+                # A redirect proves the repo is on GitHub, so that reason doesn't carry over.
+                ("UPDATE repos SET hidden_reason = (SELECT NULLIF(hidden_reason, 'not_on_github') FROM repos WHERE id = ?) WHERE id = ? AND hidden_reason IS NULL",
+                 [source[0], target[0]]),
                 ("INSERT INTO snapshots (repo_id, scraped_date, stars, forks, issues, releases, watchers, days_since_commit, license, primary_language, contributors) SELECT ?, scraped_date, stars, forks, issues, releases, watchers, days_since_commit, license, primary_language, contributors FROM snapshots WHERE repo_id = ? AND true ON CONFLICT(repo_id, scraped_date) DO NOTHING", [target[0], source[0]]),
                 ("DELETE FROM snapshots WHERE repo_id = ?", [source[0]]),
                 ("DELETE FROM repos WHERE id = ?", [source[0]]),

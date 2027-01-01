@@ -36,6 +36,7 @@ import sys
 
 from turso import TursoClient
 from classifier import load_taxonomy, normalise_result
+from labels import ensure_columns
 
 DESC_MIN_CHARS = 30   # below this, flag needs_readme
 
@@ -93,7 +94,7 @@ def cmd_pull(db: TursoClient, args) -> None:
 _WRITE_SQL = """
 UPDATE candidates
 SET    suggested_category = ?, suggested_subcategory = ?,
-       suggested_keywords = ?, confidence = ?, reason = ?, status = 'classified'
+       suggested_keywords = ?, confidence = ?, reason = ?, labels = NULL, status = 'classified'
 WHERE  full_name = ? AND status IN ('new', 'classified')
 """
 
@@ -101,6 +102,7 @@ WHERE  full_name = ? AND status IN ('new', 'classified')
 def cmd_write(db: TursoClient, args) -> None:
     with open(args.file, encoding="utf-8") as f:
         items = json.load(f)
+    ensure_columns(db)
 
     tax = load_taxonomy()
     stmts, written, problems = [], 0, []

@@ -1,5 +1,6 @@
 """
-LLM categorisation of discovered candidates via OpenAI Batch API.
+LLM categorisation via OpenAI Batch API: discovered candidates, plus any repo on
+the site that has no labels yet (added by hand, or missed earlier).
 
 Processes candidates in chunks: fetches READMEs for CHUNK_SIZE repos, submits
 a batch, polls until done, writes results, then moves to the next chunk.
@@ -25,15 +26,13 @@ from pathlib import Path
 try:
     from . import luna_batch
     from .turso import TursoClient
-    from .classifier import (MODEL, load_taxonomy, build_system_prompt, build_tool,
-                             build_luna_params, parse_luna_message, normalise_result,
-                             github_token, make_github_session, fetch_readme)
+    from . import labels as rules
+    from .classifier import MODEL, load_taxonomy, github_token, make_github_session, fetch_readme
 except ImportError:
     import luna_batch
     from turso import TursoClient
-    from classifier import (MODEL, load_taxonomy, build_system_prompt, build_tool,
-                            build_luna_params, parse_luna_message, normalise_result,
-                            github_token, make_github_session, fetch_readme)
+    import labels as rules
+    from classifier import MODEL, load_taxonomy, github_token, make_github_session, fetch_readme
 
 
 CHUNK_SIZE    = 300   # repos per batch submission
@@ -46,6 +45,13 @@ POLL_TIMEOUT  = 1800  # 30-minute ceiling per chunk (chunks are small)
 # 'classified' as an optional manual-review bucket rather than being auto-rejected.
 AUTO_ACCEPT_CONFIDENCE = 0.6
 
+# A rejected candidate is never offered again, so a popular repo judged off-topic
+# waits for a manual look instead.
+REVIEW_REJECTION_STARS = 1000
+
+# Repos on the site without labels are normally a handful. This caps the bill if not.
+MAX_UNLABELLED_REPOS = 1000
+
 _SELECT_NEW_SQL = """
 SELECT full_name, description, topics, language, stars
 FROM   candidates
@@ -53,11 +59,20 @@ WHERE  status = 'new'
 ORDER BY stars DESC
 """
 
+_SELECT_UNLABELLED_SQL = """
+SELECT full_name, description, '[]', latest_language, latest_stars
+FROM   repos
+WHERE  primary_category IS NULL AND hidden_reason IS NULL
+ORDER BY latest_stars DESC
+LIMIT  ?
+"""
+
 _UPDATE_CLASSIFICATION_SQL = """
 UPDATE candidates
 SET    suggested_category = ?, suggested_subcategory = ?,
-       suggested_keywords = ?, confidence = ?, reason = ?,
-       status = ?, decided_at = ?
+       suggested_keywords = ?, labels = ?, confidence = ?, reason = ?,
+       status = CASE WHEN ? AND stars >= ? THEN 'classified' ELSE ? END,
+       decided_at = CASE WHEN ? AND stars >= ? THEN NULL ELSE ? END
 WHERE  full_name = ? AND status = 'new'
 """
 
@@ -68,7 +83,7 @@ def _today() -> str:
 
 def _build_request(custom_id: str, tool: dict, system: str, repo: dict) -> dict:
     return {"custom_id": custom_id, "method": "POST", "url": "/v1/chat/completions",
-            "body": build_luna_params(tool, system, repo)}
+            "body": rules.build_params(system, tool, repo)}
 
 
 def _run_chunk(chunk, chunk_num, total_chunks, tool, system, tax, db, client, state_path):
@@ -102,47 +117,59 @@ def _run_chunk(chunk, chunk_num, total_chunks, tool, system, tax, db, client, st
         if item.get("error") or response.get("status_code") != 200:
             print(f"  {full_name}: provider error - skipping")
             continue
-        raw = parse_luna_message(response.get("body") or {})
-        if raw is None:
+        labels = rules.parse_response(response.get("body") or {})
+        if labels is None:
             print(f"  No complete classification for {full_name} - skipping")
             continue
 
-        result = normalise_result(raw, tax)
-        if not result["subcategories"]:
-            print(f"  No valid subcategory for {full_name} — skipping")
-            continue
-
-        # Auto-accept confident classifications straight to 'accepted' (they go
-        # live via update_stats.py — no human review). Park the rest as
-        # 'classified' for an optional manual look.
-        accepted = result["confidence"] >= AUTO_ACCEPT_CONFIDENCE
-        status = "accepted" if accepted else "classified"
-        decided_at = _today() if accepted else None
+        # Confident classifications skip human review: 'accepted' goes live via
+        # update_stats.py. The rest stay 'classified' for an optional manual look.
+        in_scope = labels["scope"] in ("in_scope", "builder_tool")
+        if labels["confidence"] < AUTO_ACCEPT_CONFIDENCE:
+            status = "classified"
+        else:
+            status = "accepted" if in_scope else "rejected"
+        rejected = status == "rejected"
+        decided_at = _today() if status != "classified" else None
+        reason = labels["reason"] if in_scope else f"{labels['scope']}: {labels['reason']}"
+        old_category, old_tags = rules.old_labels(labels, tax.sub_to_cat)
 
         db.execute(_UPDATE_CLASSIFICATION_SQL, [
-            result["category"],
-            json.dumps(result["subcategories"]),
-            json.dumps(result["keywords"]),
-            result["confidence"],
-            result["reason"],
-            status,
-            decided_at,
+            old_category,
+            json.dumps(old_tags),
+            json.dumps(labels["keywords"]),
+            json.dumps(labels),
+            labels["confidence"],
+            reason,
+            rejected, REVIEW_REJECTION_STARS, status,
+            rejected, REVIEW_REJECTION_STARS, decided_at,
             full_name,
         ])
+        # Does nothing unless this is a repo on the site that had no labels. It stays
+        # there whatever the scope says; the log line is the prompt to look at it.
+        db.execute(rules.LABEL_REPO_SQL, rules.label_repo_args(labels, full_name, _today()))
         done += 1
-        subs = ",".join(result["subcategories"])
-        mark = "✓ accept" if accepted else "· park  "
-        print(f"  {mark} [{result['confidence']:.2f}] {result['category']:<18} {subs:<28} {full_name}")
+        print(f"  {status:<10} [{labels['confidence']:.2f}] {labels['scope']:<12} "
+              f"{'/'.join([labels['category'], labels['subcategories'][0]]):<34} {full_name}")
 
     state_path.unlink()
     print(f"  → {done}/{n} classified")
     return done
 
 
+def unlabelled_repos(db) -> list[list]:
+    """Repos on the site that still need labels, once the one-off import has finished."""
+    db.execute("CREATE TABLE IF NOT EXISTS site_meta (key TEXT PRIMARY KEY, value TEXT NOT NULL)")
+    if not db.query("SELECT 1 FROM site_meta WHERE key = ?", [rules.IMPORT_DONE_KEY]):
+        print("Not labelling repos already on the site: import_labels.py has not finished.")
+        return []
+    return db.query(_SELECT_UNLABELLED_SQL, [MAX_UNLABELLED_REPOS])
+
+
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--limit", type=int, default=None,
-                        help="Max candidates to classify this run")
+                        help="Max repos to classify this run")
     parser.add_argument("--chunk-size", type=int, default=CHUNK_SIZE,
                         help=f"Repos per batch (default {CHUNK_SIZE})")
     parser.add_argument("--state-dir", type=Path, default=Path("outputs/classifier-state"),
@@ -170,8 +197,10 @@ def main():
     db = TursoClient(turso_url, turso_token)
 
     tax = load_taxonomy()
-    system = build_system_prompt(tax)
-    tool = build_tool(tax)
+    keywords = rules.load_keywords()
+    system = rules.build_system_prompt(keywords)
+    tool = rules.build_tool(keywords)
+    rules.ensure_columns(db)
     client = luna_batch.client()
 
     if state_path.exists():
@@ -187,8 +216,12 @@ def main():
     if args.limit:
         sql += f"\nLIMIT {int(args.limit)}"
     rows = db.query(sql)
+    # A name may appear only once in a batch.
+    waiting = {row[0].lower() for row in rows}
+    rows += [row for row in unlabelled_repos(db) if row[0].lower() not in waiting]
+    rows = rows[: args.limit]
     if not rows:
-        print("No candidates with status='new' to classify.")
+        print("Nothing to classify.")
         return
 
     # Build candidate list (READMEs fetched per-chunk below).
@@ -210,7 +243,7 @@ def main():
               for i in range(0, len(candidates), chunk_size)]
     total_chunks = len(chunks)
 
-    print(f"{len(candidates)} candidates  •  {total_chunks} chunk(s) of ≤{chunk_size}  •  model={MODEL}")
+    print(f"{len(candidates)} repos  •  {total_chunks} chunk(s) of ≤{chunk_size}  •  model={MODEL}")
 
     total_done = 0
     for i, chunk in enumerate(chunks, 1):
@@ -220,7 +253,7 @@ def main():
         total_done += done
 
     print(f"\n{'═'*60}")
-    print(f"Done. Classified {total_done}/{len(candidates)} candidates total.")
+    print(f"Done. Classified {total_done}/{len(candidates)} repos total.")
 
 
 if __name__ == "__main__":
