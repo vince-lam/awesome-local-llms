@@ -164,7 +164,7 @@ def github_token() -> str | None:
 
 def fetch_readme(session: requests.Session, full_name: str,
                  max_chars: int = README_MAX_CHARS) -> str | None:
-    """Best-effort raw README text, truncated. Returns None on any failure."""
+    """Raw README text, truncated. Empty when there is none, None when the request failed."""
     url = f"https://api.github.com/repos/{full_name}/readme"
     headers = {"Accept": "application/vnd.github.raw+json"}
     try:
@@ -182,10 +182,11 @@ def fetch_readme(session: requests.Session, full_name: str,
         except requests.RequestException:
             return None
 
+    if resp.status_code == 404:
+        return ""
     if not resp.ok:
         return None
-    text = resp.text or ""
-    return text[:max_chars].strip() or None
+    return (resp.text or "")[:max_chars].strip()
 
 
 def format_repo_prompt(repo: dict) -> str:

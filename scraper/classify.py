@@ -27,11 +27,13 @@ try:
     from . import luna_batch
     from .turso import TursoClient
     from . import labels as rules
+    from .spam import readme_signals
     from .classifier import MODEL, load_taxonomy, github_token, make_github_session, fetch_readme
 except ImportError:
     import luna_batch
     from turso import TursoClient
     import labels as rules
+    from spam import readme_signals
     from classifier import MODEL, load_taxonomy, github_token, make_github_session, fetch_readme
 
 
@@ -77,6 +79,12 @@ WHERE  full_name = ? AND status = 'new'
 """
 
 
+_HOLD_SQL = """
+UPDATE candidates SET status = 'held', reason = ?, decided_at = ?
+WHERE  full_name = ? AND status = 'new'
+"""
+
+
 def _today() -> str:
     return date.today().isoformat()
 
@@ -93,6 +101,9 @@ def _run_chunk(chunk, chunk_num, total_chunks, tool, system, tax, db, client, st
         for cand in chunk:
             if cand.get("_needs_readme"):
                 cand["readme"] = fetch_readme(session, cand["full_name"])
+        chunk = hold_fakes(db, chunk)
+        if not chunk:
+            return 0
         requests = [_build_request(c["full_name"], tool, system, c) for c in chunk]
         state = luna_batch.submit(client, requests, state_path)
     else:
@@ -157,6 +168,29 @@ def _run_chunk(chunk, chunk_num, total_chunks, tool, system, tax, db, client, st
     return done
 
 
+def hold_fakes(db, chunk: list[dict]) -> list[dict]:
+    """
+    Hold candidates whose README looks fake and return the rest, without those whose
+    README could not be checked. discover.py offers a
+    held repo again after HOLD_DAYS, so this check then reads its README again. Repos
+    already on the site are only reported: hiding one is a person's decision.
+    """
+    clean = []
+    for cand in chunk:
+        if cand["readme"] is None and cand.get("_needs_readme"):
+            print(f"  {cand['full_name']}: README request failed - trying again next run")
+            continue
+        signals = "; ".join(readme_signals(cand["full_name"], cand["readme"]))
+        if signals and not cand.get("on_site"):
+            print(f"  held {cand['full_name']}: {signals}")
+            db.execute(_HOLD_SQL, [signals, _today(), cand["full_name"]])
+            continue
+        if signals:
+            print(f"  WARNING: {cand['full_name']} is on the site: {signals}")
+        clean.append(cand)
+    return clean
+
+
 def unlabelled_repos(db) -> list[list]:
     """Repos on the site that still need labels, once the one-off import has finished."""
     db.execute("CREATE TABLE IF NOT EXISTS site_meta (key TEXT PRIMARY KEY, value TEXT NOT NULL)")
@@ -218,7 +252,9 @@ def main():
     rows = db.query(sql)
     # A name may appear only once in a batch.
     waiting = {row[0].lower() for row in rows}
-    rows += [row for row in unlabelled_repos(db) if row[0].lower() not in waiting]
+    site = unlabelled_repos(db)
+    on_site = {row[0].lower() for row in site}
+    rows += [row for row in site if row[0].lower() not in waiting]
     rows = rows[: args.limit]
     if not rows:
         print("Nothing to classify.")
@@ -234,6 +270,7 @@ def main():
             "stars": stars or 0,
             "readme": None,
             "_needs_readme": bool(gh_token),
+            "on_site": full_name.lower() in on_site,
         }
         for full_name, description, topics_json, language, stars in rows
     ]

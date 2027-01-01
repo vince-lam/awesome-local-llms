@@ -160,6 +160,33 @@ class ClassifyTest(unittest.TestCase):
         self.classify(db, **changes)
         return db.query("SELECT status, decided_at IS NOT NULL FROM candidates")[0]
 
+    def test_fake_readmes_are_held_before_paying_to_classify_them(self):
+        db = Db()
+        db.add_candidate("a/fake")
+        db.add_candidate("a/real")
+        readmes = {"a/fake": "[Requirements](#readme-section-1)", "a/real": "# Real",
+                   "a/listed": "[Requirements](#readme-section-1)", "a/failed": None, "a/bare": ""}
+        chunk = [{"full_name": name, "_needs_readme": True, "on_site": name == "a/listed"} for name in readmes]
+        with (TemporaryDirectory() as directory,
+              patch.object(classify, "make_github_session"),
+              patch.object(classify, "fetch_readme", side_effect=lambda _, name: readmes[name]),
+              patch.object(luna_batch, "submit", return_value={"id": "b", "requests": []}) as submit,
+              patch.object(luna_batch, "collect", return_value=None),
+              patch("builtins.print")):
+            path = Path(directory) / "batch.json"
+            tool = {"function": {"name": "x"}}
+            self.assertIsNone(classify._run_chunk(chunk, 1, 1, tool, "", None, db, Mock(), path))
+            self.assertEqual([r["custom_id"] for r in submit.call_args.args[1]], ["a/real", "a/listed", "a/bare"])
+            # A chunk of nothing but fakes must not submit an empty batch.
+            db.add_candidate("b/fake")
+            readmes["b/fake"] = readmes["a/fake"]
+            only = [{"full_name": "b/fake", "_needs_readme": True, "on_site": False}]
+            self.assertEqual(classify._run_chunk(only, 1, 1, tool, "", None, db, Mock(), path), 0)
+            submit.assert_called_once()
+        self.assertEqual(
+            db.query("SELECT full_name, status, reason IS NOT NULL, decided_at IS NOT NULL FROM candidates ORDER BY 1"),
+            [["a/fake", "held", 1, 1], ["a/real", "new", 0, 0], ["b/fake", "held", 1, 1]])
+
     def test_status_follows_scope_confidence_and_stars(self):
         self.assertEqual(self.status(), ["accepted", 1])
         self.assertEqual(self.status(confidence=0.5), ["classified", 0])
@@ -245,6 +272,7 @@ class ClassifyTest(unittest.TestCase):
             ):
                 classify.main()
             self.assertEqual([repo["full_name"] for repo in run.call_args.args[0]], expected)
+            self.assertTrue(all(repo["on_site"] for repo in run.call_args.args[0]))
 
 
 class RenameTest(unittest.TestCase):
