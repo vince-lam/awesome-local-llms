@@ -165,7 +165,7 @@ class ClassifyTest(unittest.TestCase):
         db.add_candidate("a/fake")
         db.add_candidate("a/real")
         readmes = {"a/fake": "[Requirements](#readme-section-1)", "a/real": "# Real",
-                   "a/listed": "[Requirements](#readme-section-1)"}
+                   "a/listed": "[Requirements](#readme-section-1)", "a/failed": None, "a/bare": ""}
         chunk = [{"full_name": name, "_needs_readme": True, "on_site": name == "a/listed"} for name in readmes]
         with (TemporaryDirectory() as directory,
               patch.object(classify, "make_github_session"),
@@ -176,7 +176,7 @@ class ClassifyTest(unittest.TestCase):
             path = Path(directory) / "batch.json"
             tool = {"function": {"name": "x"}}
             self.assertIsNone(classify._run_chunk(chunk, 1, 1, tool, "", None, db, Mock(), path))
-            self.assertEqual([r["custom_id"] for r in submit.call_args.args[1]], ["a/real", "a/listed"])
+            self.assertEqual([r["custom_id"] for r in submit.call_args.args[1]], ["a/real", "a/listed", "a/bare"])
             # A chunk of nothing but fakes must not submit an empty batch.
             db.add_candidate("b/fake")
             readmes["b/fake"] = readmes["a/fake"]
@@ -272,6 +272,7 @@ class ClassifyTest(unittest.TestCase):
             ):
                 classify.main()
             self.assertEqual([repo["full_name"] for repo in run.call_args.args[0]], expected)
+            self.assertTrue(all(repo["on_site"] for repo in run.call_args.args[0]))
 
 
 class RenameTest(unittest.TestCase):

@@ -445,9 +445,8 @@ def main():
     db = TursoClient(turso_url, turso_token)
 
     # Repos already tracked (in the repos table) — never surface these as candidates.
-    curated_names = {
-        row[0].lower() for row in db.query("SELECT full_name FROM repos")
-    }
+    curated = db.query("SELECT full_name, hidden_reason FROM repos")
+    curated_names = {name.lower() for name, _ in curated}
 
     # Candidates already tracked (any status). The upsert refreshes them in place.
     tracked = db.query("SELECT full_name, status, description, decided_at FROM candidates")
@@ -514,8 +513,8 @@ def main():
         [(name, description) for name, status, description, _ in tracked if status != "duplicate"]
         + [(c["repo"], c["description"]) for c in candidates]
     )
-    fake_owners = frozenset(row[0].split("/")[0].lower() for row in db.query(
-        "SELECT full_name FROM repos WHERE hidden_reason = 'fake'"))
+    fake_owners = frozenset(
+        name.split("/")[0].lower() for name, hidden in curated if hidden == "fake")
     signals = {c["repo"]: spam_signals(c, owners, today, fake_owners) for c in candidates}
     pending = {row[0].lower() for row in tracked if row[1] == "new"} | {
         c["repo"].lower() for c in new_candidates}

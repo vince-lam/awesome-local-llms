@@ -53,23 +53,27 @@ class ReadmeSignalsTest(unittest.TestCase):
     def test_fake_repo_templates(self):
         for readme in (
             "## Navigation\n- [Requirements](#readme-section-1)",
-            "# Tool\n### \U0001f680 PowerShell Quick Install\n[](https://a.github.io/tool/)",
-            "# Tool\n### \u2328\ufe0f PowerShell Command Button",
+            "### \U0001f680 PowerShell Quick Install\n[](https://A.github.io/b/)",
+            "### \u2328\ufe0f PowerShell Command Button\n[](https://a.github.io/b/)",
             '<img src="https://img.shields.io/badge/Type-Reference-7c3aed">',
             '<a href="https://a.github.io/x/"><b>Essential Tutorial Docs</b></a>',
             "[](https://github.com/a/b/releases/download/v1/b-x64.msi)\n"
             "[](https://github.com/a/b/releases/download/v1/install.ps1)",
         ):
             with self.subTest(readme=readme):
-                self.assertEqual(len(readme_signals(readme)), 1)
+                self.assertEqual(len(readme_signals("a/b", readme)), 1)
 
     def test_honest_readmes(self):
         for readme in (
             None, "", "# Tool\n## Install with PowerShell on Windows\nirm https://x.dev/install.ps1 | iex",
             "## PowerShell\n[](https://github.com/a/b/releases/download/v1/b.msi)",
+            "## PowerShell Install\nDocs: https://a.github.io/b/",
+            "### \U0001f680 PowerShell Install\nwinget install b",
+            "[](https://github.com/a/b/releases/download/v1/b.msi)\n"
+            "[](https://github.com/other/tool/releases/download/v1/install.ps1)",
         ):
             with self.subTest(readme=readme):
-                self.assertEqual(readme_signals(readme), [])
+                self.assertEqual(readme_signals("a/b", readme), [])
 
 
 class Db:

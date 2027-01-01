@@ -41,23 +41,28 @@ COPY_DESCRIPTION = "adapted from a trending project"
 # matched an honest repo among 23,700 READMEs in January 2027.
 README_TEMPLATES = {
     "numbered section links": re.compile(r"\(#readme-section-\d"),
-    "PowerShell install button": re.compile(
-        r"^#{1,4} [^\w\n]{0,8}PowerShell (Setup|Install|Installer|Command|Quick Install)( Button)?\s*$",
-        re.I | re.M),
     "Windows reference page": re.compile(r"badge/Type-Reference|reference page banner", re.I),
     "tutorial docs link": re.compile(r"Essential Tutorial Docs|t\.me/DHSpojia", re.I),
 }
-# An installer to run and a script to paste, both from the repo's own releases.
-INSTALLER = re.compile(r"/releases/download/[^\s)\"]{1,80}\.msi", re.I)
-INSTALL_SCRIPT = re.compile(r"/releases/download/[^\s)\"]{1,80}install\.ps1", re.I)
+# An icon heading over a button that leads to the repo's own web page.
+POWERSHELL_BUTTON = re.compile(
+    r"^### [^\w\s]{1,4} PowerShell (Setup|Install|Installer|Command|Quick Install)( Button)?\s*$",
+    re.I | re.M)
 
 
-def readme_signals(readme: str | None) -> list[str]:
+def readme_signals(full_name: str, readme: str | None) -> list[str]:
     """Reasons to distrust a repo from the start of its README; empty when none apply."""
     text = readme or ""
     signals = [f"fake-repo README: {name}" for name, pattern in README_TEMPLATES.items()
                if pattern.search(text)]
-    if INSTALLER.search(text) and INSTALL_SCRIPT.search(text):
+    owner = full_name.split("/")[0].lower()
+    if POWERSHELL_BUTTON.search(text) and f"//{owner}.github.io/" in text.lower():
+        signals.append("fake-repo README: PowerShell install button")
+    # An installer to run and a script to paste, both from this repo's own releases.
+    files = re.findall(
+        rf"github\.com/{re.escape(full_name)}/releases/download/[^\s)\"]{{1,80}}", text, re.I)
+    if (any(file.lower().endswith(".msi") for file in files)
+            and any(file.lower().endswith("install.ps1") for file in files)):
         signals.append("README pushes a Windows installer and script")
     return signals
 
