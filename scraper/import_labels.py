@@ -6,14 +6,14 @@ fills in repos that have no labels and never changes the old category or tags. T
 job labels whatever is left, but only once this has finished.
 
 Usage:
-    python import_labels.py results.jsonl [--hide names.txt] [--apply]
+    python import_labels.py results.jsonl [--hide hide.tsv] [--apply]
 
     results.jsonl  one classification per line: the fields of the model's answer,
                    plus "asked" (the name on the site when it was labelled) and
                    "full_name" (its name on GitHub).
-    --hide         text file with one owner/name per line, to take off the site
-                   because GitHub no longer has them. To undo, set
-                   repos.hidden_reason back to NULL.
+    --hide         repos to take off the site, one per line: owner/name, then a tab
+                   and the reason. Without a reason, GitHub no longer has the repo.
+                   To undo, set repos.hidden_reason back to NULL.
 
 Environment variables:
     TURSO_DATABASE_URL, TURSO_AUTH_TOKEN - Turso database
@@ -35,18 +35,29 @@ BATCH = 100
 FIRST_VERSION = "2026-12"  # results that don't name the rules they were made with
 # The daily job pays to label what the import leaves, so an incomplete file must not pass.
 MAX_LEFT = 1000
-HIDDEN_REASON = "not_on_github"
+DEFAULT_REASON = "not_on_github"
 HIDE_SQL = "UPDATE repos SET hidden_reason = ? WHERE full_name = ? AND hidden_reason IS NULL"
 
 
-def plan(names: list[str], results: list[dict], hide: list[str], day: str) -> tuple[list, list, list]:
+def read_results(text: str) -> list[dict]:
+    # Not splitlines(): descriptions can hold other line separators, such as U+2028.
+    return [json.loads(line) for line in text.split("\n") if line.strip()]
+
+
+def read_hide(text: str) -> dict[str, str]:
+    """Repo name to the reason it is hidden."""
+    rows = (line.partition("\t") for line in text.splitlines() if line.strip())
+    return {name.strip(): reason.strip() or DEFAULT_REASON for name, _, reason in rows}
+
+
+def plan(names: list[str], results: list[dict], hide: dict[str, str], day: str) -> tuple[list, list, list]:
     """Label statements, hide statements, and the repos left without labels."""
     by_name = {}
     for result in results:
         # A repo renamed since keeps its labels under the new name.
         by_name.setdefault(result["full_name"].lower(), result)
     by_name.update({result["asked"].lower(): result for result in results})
-    hidden = {name.lower() for name in hide}
+    hidden = {name.lower(): reason for name, reason in hide.items()}
     label, take_off, left = [], [], []
     for name in names:
         result = by_name.get(name.lower())
@@ -54,7 +65,7 @@ def plan(names: list[str], results: list[dict], hide: list[str], day: str) -> tu
             labels = {**rules.normalise(result), "version": result.get("version", FIRST_VERSION)}
             label.append((rules.LABEL_REPO_SQL, rules.label_repo_args(labels, name, day)))
         if name.lower() in hidden:
-            take_off.append((HIDE_SQL, [HIDDEN_REASON, name]))
+            take_off.append((HIDE_SQL, [hidden[name.lower()], name]))
         elif not result:
             left.append(name)
     return label, take_off, left
@@ -67,8 +78,8 @@ def main() -> None:
     parser.add_argument("--apply", action="store_true", help="write to Turso")
     args = parser.parse_args()
 
-    results = [json.loads(line) for line in args.results.read_text(encoding="utf-8").splitlines() if line]
-    hide = args.hide.read_text(encoding="utf-8").split() if args.hide else []
+    results = read_results(args.results.read_text(encoding="utf-8"))
+    hide = read_hide(args.hide.read_text(encoding="utf-8")) if args.hide else {}
 
     db = get_db()
     names = [row[0] for row in db.query("SELECT full_name FROM repos")]

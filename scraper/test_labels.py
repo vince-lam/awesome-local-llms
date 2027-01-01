@@ -343,13 +343,22 @@ class ImportTest(unittest.TestCase):
                 self.assertEqual(classify.unlabelled_repos(db), [])
             self.assertEqual([row[0] for row in run("--apply")], ["a/left"])
 
+    def test_results_may_hold_unicode_line_separators(self):
+        self.assertEqual(import_labels.read_results('{"a": "x\u2028y"}\n\n'), [{"a": "x\u2028y"}])
+
+    def test_hide_file_gives_a_reason_or_means_gone_from_github(self):
+        hide = import_labels.read_hide("a/gone\nA/Shop\tapi_reseller\n\n")
+        self.assertEqual(hide, {"a/gone": "not_on_github", "A/Shop": "api_reseller"})
+        _, take_off, _ = import_labels.plan(["a/shop"], [], hide, "2026-12-31")
+        self.assertEqual(take_off, [(import_labels.HIDE_SQL, ["api_reseller", "a/shop"])])
+
     def test_plan_follows_renames_hides_missing_and_reports_the_rest(self):
         results = [{**RAW, "asked": "old/name", "full_name": "New/Name"}]
         db = Db()
         for name in ("new/name", "a/gone", "a/left"):
             db.add_repo(name)
         names = [row[0] for row in db.query("SELECT full_name FROM repos")]
-        label, hide, left = import_labels.plan(names, results, ["A/gone"], "2026-12-31")
+        label, hide, left = import_labels.plan(names, results, {"A/gone": "not_on_github"}, "2026-12-31")
         self.assertEqual(left, ["a/left"])
         db.executemany(label + hide)
         self.assertEqual(
