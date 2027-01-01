@@ -356,7 +356,8 @@ def search_repos(session: requests.Session, query: str, min_stars: int, max_page
 
         data = resp.json()
         items = data.get("items", [])
-        results.extend(items)
+        # The token may see private repos; their details must not reach the classifier.
+        results.extend(item for item in items if not item.get("private"))
 
         remaining = int(resp.headers.get("X-RateLimit-Remaining", 30))
         if remaining < 5:

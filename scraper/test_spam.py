@@ -182,5 +182,14 @@ class DiscoverHoldTest(unittest.TestCase):
         self.assertEqual(self.run_discover(db, found, live)["a/x"], "held")
 
 
+class SearchTest(unittest.TestCase):
+    def test_private_repos_are_dropped(self):
+        items = [{"full_name": "a/public", "private": False}, {"full_name": "a/secret", "private": True}]
+        response = Mock(status_code=200, ok=True, headers={}, json=lambda: {"items": items})
+        with patch.object(discover, "_get", return_value=response):
+            found = discover.search_repos(None, "topic:codex", 100, 1)
+        self.assertEqual([item["full_name"] for item in found], ["a/public"])
+
+
 if __name__ == "__main__":
     unittest.main()
