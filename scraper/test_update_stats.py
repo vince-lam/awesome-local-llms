@@ -13,17 +13,12 @@ from scraper import update_stats
 
 class ReadmeRankingsTest(unittest.TestCase):
     def test_rankings_are_ordered_and_globally_unique(self):
-        categories = [
-            {"category": "Applications", "slug": "applications"},
-            {"category": "Infrastructure", "slug": "infrastructure"},
-        ]
         rows = []
         for index in range(50):
-            category = categories[index % 2]["category"]
             rows.append({
                 "Owner": "owner",
                 "Repository Name": f"repo-{index:02d}",
-                "Category": category,
+                "_category": ["apps", "inference"][index % 2],
                 "About": f"Description {index}",
                 "URL": f"https://github.com/owner/repo-{index:02d}",
                 "_stars": 10_000 - index,
@@ -33,21 +28,41 @@ class ReadmeRankingsTest(unittest.TestCase):
         # Unknown growth may be an established leader, but never a mover.
         rows[0]["_delta_7d"] = None
 
-        with tempfile.TemporaryDirectory() as directory:
-            taxonomy = Path(directory) / "categories.json"
-            taxonomy.write_text(json.dumps(categories))
-            with patch.object(update_stats, "TAXONOMY_FILE", str(taxonomy)):
-                markdown = update_stats.build_markdown_table(pd.DataFrame(rows))
+        markdown = update_stats.build_markdown_table(pd.DataFrame(rows))
 
         self.assertIn("## Established leaders", markdown)
         self.assertIn("## Trending this week", markdown)
         self.assertIn("## Trending by category", markdown)
+        self.assertIn("### [Inference](https://llmrepos.com/categories/inference?", markdown)
         self.assertIn("repo-00", markdown)
         self.assertIn("n/a", markdown)
         self.assertEqual(markdown.count("https://github.com/owner/"), 46)
         for index in range(50):
             url = f"https://github.com/owner/repo-{index:02d}"
             self.assertLessEqual(markdown.count(url), 1)
+
+    def test_hidden_repos_are_dropped_and_new_categories_attached(self):
+        class Database:
+            def query(self, sql):
+                return [["a/shown", 5, "agents", None], ["a/fake", 900, "agents", "fake"]]
+
+        df = pd.DataFrame({"Owner": ["a", "a", "a"], "Repository Name": ["shown", "fake", "new"]})
+        result = update_stats.attach_growth_metrics(Database(), df)
+        self.assertEqual(list(result["Repository Name"]), ["shown", "new"])
+        self.assertEqual(result.iloc[0]["_category"], "agents")
+        self.assertEqual(result.iloc[0]["_delta_7d"], 5)
+
+    def test_readme_refresh_updates_every_count_and_is_repeatable(self):
+        with tempfile.TemporaryDirectory() as directory:
+            readme = Path(directory) / "README.md"
+            readme.write_text(Path(update_stats.README_FILE).read_text(encoding="utf-8"), encoding="utf-8")
+            with patch.object(update_stats, "README_FILE", str(readme)):
+                update_stats.update_readme("new table", 23_517)
+                first = readme.read_text(encoding="utf-8")
+                update_stats.update_readme("new table", 23_517)
+                self.assertEqual(readme.read_text(encoding="utf-8"), first)
+        self.assertEqual(first.count("<!-- REPO_COUNT -->23,000+<!-- /REPO_COUNT -->"), 3)
+        self.assertIn("<!-- BEGIN_TABLE -->\nnew table\n<!-- END_TABLE -->", first)
 
     def test_growth_label_uses_previous_star_count(self):
         self.assertEqual(update_stats._growth_label(1_100, 100), "+100 (+10.0%)")
