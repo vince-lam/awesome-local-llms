@@ -105,12 +105,20 @@ class RebuildTest(unittest.TestCase):
         with patch.object(history.github_public, "get", return_value=response(body=self.body)):
             self.assertEqual(history.rebuild(self.db, self.session, 10, apply=True, now=LATER), 1)
 
-    def test_merging_a_renamed_repo_keeps_estimates_marked(self):
-        self.db.execute("UPDATE repos SET tracked_since = '2027-01-02' WHERE id = 1")
-        frame = pd.DataFrame([{"Owner": "a", "Repository Name": "tracked", "_requested_repo": "a/new"}])
-        with patch("builtins.print"):
-            stats.reconcile_repository_names(self.db, frame)
-        self.assertEqual(self.db.query("SELECT tracked_since FROM repos WHERE id = 2"), [["2027-01-02"]])
+    def test_merging_a_renamed_repo_keeps_only_our_own_counts(self):
+        history.rebuild(self.db, self.session, 10, apply=True, now=LATER)
+        own = self.db.query("SELECT scraped_date, stars FROM snapshots WHERE repo_id = 2 ORDER BY 1")
+        for old, new in (("a/tracked", "a/new"), ("a/new", "a/tracked")):
+            with self.subTest(old=old):
+                db = Db()
+                self.db.conn.backup(db.conn)
+                frame = pd.DataFrame([{"Owner": "a", "Repository Name": new[2:], "_requested_repo": old}])
+                with patch("builtins.print"):
+                    stats.reconcile_repository_names(db, frame)
+                kept = db.query("SELECT s.scraped_date, s.stars FROM snapshots s JOIN repos r ON r.id = s.repo_id WHERE r.full_name = ? ORDER BY 1", [new])
+                # Both counted 2 January; the surviving row's count wins there.
+                self.assertEqual(kept[:-1], own[:-1])
+                self.assertEqual(db.query("SELECT tracked_since FROM repos WHERE full_name = ?", [new]), [[None]])
 
 
 if __name__ == "__main__":
