@@ -47,7 +47,7 @@ Each repo has one **category** and up to three **subcategories**. It may also li
 
 This started in 2024 as a markdown list of local LLM tools that I edited by hand and kept in sync with a Google Sheet. It went out of date faster than I could edit it, so it became a pipeline instead.
 
-| | 2024 | 2026 |
+| | 2024 | Now |
 |---|---|---|
 | Repos tracked | ~40, picked by hand | <!-- REPO_COUNT -->16,000+<!-- /REPO_COUNT -->, found via the GitHub API and classified automatically |
 | Refresh | Manual, later weekly | Daily, via GitHub Actions into a [Turso](https://turso.tech) (libSQL) database |

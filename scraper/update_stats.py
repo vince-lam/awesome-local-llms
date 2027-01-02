@@ -1119,7 +1119,6 @@ def main() -> None:
     refresh_denormalized_columns(db)
     record_stats_updated_at(db)
     invalidate_website_cache()
-    df = attach_growth_metrics(db, df)
     owner_country_pass(db, session)
 
     # Skip CSV in CI — it's gitignored and not useful in the action runner
@@ -1129,7 +1128,8 @@ def main() -> None:
     # README update: weekly in CI (controlled by UPDATE_README env var),
     # always when running locally
     if not os.getenv("CI") or os.getenv("UPDATE_README"):
-        update_readme(build_markdown_table(df), len(df))
+        visible = attach_growth_metrics(db, df)
+        update_readme(build_markdown_table(visible), len(visible))
     else:
         print("Skipping README update (daily CI run)")
 
