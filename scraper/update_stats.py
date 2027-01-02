@@ -467,11 +467,6 @@ def write_snapshots_to_db(
     snapshot_date: str | None = None,
 ) -> None:
     today = snapshot_date or date.today().isoformat()
-    saved = {
-        name: details for name, *details in db.query(
-            "SELECT full_name, description, owner_type, repo_created_at FROM repos"
-        )
-    }
     stmts = []
 
     for count, (_, row) in enumerate(df.iterrows(), 1):
@@ -483,15 +478,12 @@ def write_snapshots_to_db(
         if license_val == "No license":
             license_val = None
 
-        # These rarely change, so send only the ones that differ.
-        old_description, old_owner_type, old_created_at = saved.get(full_name, (None, None, None))
-        if description != old_description:
-            stmts.append((_UPDATE_DESC_SQL, [description, full_name, description]))
+        stmts.append((_UPDATE_DESC_SQL, [description, full_name, description]))
         owner_type = row.get("owner_type")
-        if owner_type and owner_type != old_owner_type:
+        if owner_type:
             stmts.append((_UPDATE_OWNER_TYPE_SQL, [owner_type, full_name, owner_type]))
         repo_created_at = row.get("repo_created_at")
-        if repo_created_at and old_created_at is None:
+        if repo_created_at:
             stmts.append((_UPDATE_CREATED_AT_SQL, [repo_created_at, full_name]))
         stmts.append((_UPSERT_SNAPSHOT_SQL, [
             today,

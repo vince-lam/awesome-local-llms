@@ -25,9 +25,6 @@ class UsageOptimisationTest(unittest.TestCase):
                 for sql, args in statements:
                     conn.execute(sql, args)
 
-            def query(self, sql, args=None):
-                return [list(row) for row in conn.execute(sql, args or [])]
-
             def transaction(self, statements):
                 sent.append(len(statements))
                 conn.commit()
@@ -68,7 +65,7 @@ class UsageOptimisationTest(unittest.TestCase):
         stats.write_snapshots_to_db(self.db, frame, {'a/one': 7})
         self.assertEqual(self.conn.execute('SELECT description FROM repos').fetchone(), (None,))
 
-    def test_writer_sends_only_changed_metadata_in_full_transactions(self):
+    def test_writer_saves_each_group_of_repos_in_one_transaction(self):
         names = [f'r{i}' for i in range(5)]
         self.conn.executemany("INSERT INTO repos (full_name, owner, name, url) VALUES (?, 'b', ?, '')", [(f'b/{n}', n) for n in names])
         frame = pd.DataFrame([{'Owner': 'b', 'Repository Name': n, 'About': 'Text', 'owner_type': 'User', 'repo_created_at': '2025-01-01', 'Stars': 1, 'Forks': 2, 'Issues': 3, '_days': 1} for n in names])
@@ -79,7 +76,7 @@ class UsageOptimisationTest(unittest.TestCase):
             frame.loc[4, 'About'] = 'New text'
             frame.loc[4, 'repo_created_at'] = '2020-01-01'
             stats.write_snapshots_to_db(self.db, frame, {}, snapshot_date='2026-11-02')
-            self.assertEqual(self.sent, [2, 2, 2])
+            self.assertEqual(self.sent, [8, 8, 4])
         self.assertEqual(self.conn.execute("SELECT description, owner_type, repo_created_at FROM repos WHERE full_name = 'b/r4'").fetchone(), ('New text', 'User', '2025-01-01'))
         self.assertEqual(self.conn.execute('SELECT scraped_date, COUNT(*) FROM snapshots GROUP BY 1').fetchall(), [('2026-11-01', 5), ('2026-11-02', 5)])
 
