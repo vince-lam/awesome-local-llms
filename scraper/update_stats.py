@@ -321,12 +321,6 @@ def record_stats_updated_at(db: TursoClient) -> None:
     print("Recorded stats_updated_at in site_meta")
 
 
-def _flush(db: TursoClient, stmts: list) -> list:
-    if stmts:
-        db.executemany(stmts)
-    return []
-
-
 def _json_list(value) -> List[str]:
     """Parse a JSON-array TEXT column into a list (tolerates a bare slug)."""
     if not value:
@@ -461,6 +455,10 @@ def reconcile_repository_names(db: TursoClient, df: pd.DataFrame) -> pd.DataFram
     return df.drop_duplicates(subset=["Owner", "Repository Name"], keep="last")
 
 
+# Turso commits every statement sent outside a transaction on its own, which is slow.
+REPOS_PER_TRANSACTION = 100
+
+
 def write_snapshots_to_db(
     db: TursoClient,
     df: pd.DataFrame,
@@ -469,9 +467,14 @@ def write_snapshots_to_db(
     snapshot_date: str | None = None,
 ) -> None:
     today = snapshot_date or date.today().isoformat()
-    desc_stmts, snap_stmts = [], []
+    saved = {
+        name: details for name, *details in db.query(
+            "SELECT full_name, description, owner_type, repo_created_at FROM repos"
+        )
+    }
+    stmts = []
 
-    for _, row in df.iterrows():
+    for count, (_, row) in enumerate(df.iterrows(), 1):
         full_name = f"{row['Owner']}/{row['Repository Name']}"
         description = row.get("About")
         if description == "No description available":
@@ -480,14 +483,17 @@ def write_snapshots_to_db(
         if license_val == "No license":
             license_val = None
 
-        desc_stmts.append((_UPDATE_DESC_SQL, [description, full_name, description]))
+        # These rarely change, so send only the ones that differ.
+        old_description, old_owner_type, old_created_at = saved.get(full_name, (None, None, None))
+        if description != old_description:
+            stmts.append((_UPDATE_DESC_SQL, [description, full_name, description]))
         owner_type = row.get("owner_type")
-        if owner_type:
-            desc_stmts.append((_UPDATE_OWNER_TYPE_SQL, [owner_type, full_name, owner_type]))
+        if owner_type and owner_type != old_owner_type:
+            stmts.append((_UPDATE_OWNER_TYPE_SQL, [owner_type, full_name, owner_type]))
         repo_created_at = row.get("repo_created_at")
-        if repo_created_at:
-            desc_stmts.append((_UPDATE_CREATED_AT_SQL, [repo_created_at, full_name]))
-        snap_stmts.append((_UPSERT_SNAPSHOT_SQL, [
+        if repo_created_at and old_created_at is None:
+            stmts.append((_UPDATE_CREATED_AT_SQL, [repo_created_at, full_name]))
+        stmts.append((_UPSERT_SNAPSHOT_SQL, [
             today,
             int(row["Stars"]), int(row["Forks"]), int(row["Issues"]),
             int(row.get("Releases", 0)),
@@ -499,13 +505,12 @@ def write_snapshots_to_db(
             full_name,
         ]))
 
-        if len(snap_stmts) >= 50:
-            _flush(db, desc_stmts)
-            _flush(db, snap_stmts)
-            desc_stmts, snap_stmts = [], []
+        if count % REPOS_PER_TRANSACTION == 0:
+            db.transaction(stmts)
+            stmts = []
 
-    _flush(db, desc_stmts)
-    _flush(db, snap_stmts)
+    if stmts:
+        db.transaction(stmts)
     print(f"Wrote {len(df)} snapshots to Turso")
 
 
