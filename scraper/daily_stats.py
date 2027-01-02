@@ -134,8 +134,8 @@ def collect(manifest, shard, previous, output, session, taxonomy, *, budget=SHAR
 
     # A repo that can't be read stays out of the results, so it counts as unresolved
     # rather than as gone from GitHub.
-    if refused:
-        results.update((row["_requested_repo"], row) for row in stats.fetch_refused(refused, taxonomy))
+    for row in stats.fetch_refused(refused, taxonomy, deadline):
+        results[row["_requested_repo"]] = row
         save_json(output, checkpoint)
 
     print(f"Shard {shard}: checked {len(results)}/{len(entries)} repositories", flush=True)

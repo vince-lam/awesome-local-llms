@@ -12,6 +12,10 @@ import requests
 API = "https://api.github.com"
 
 
+class PublicLimitReached(RuntimeError):
+    """GitHub allows no more requests without a token for now."""
+
+
 def refuses_token(resp: requests.Response) -> bool:
     """True when an organisation's rules refused the token, not a rate limit."""
     if resp.status_code != 403:
@@ -23,8 +27,10 @@ def refuses_token(resp: requests.Response) -> bool:
 
 
 def get(url: str, **kwargs) -> requests.Response:
-    """GET without a token. The empty auth stops requests adding a login from ~/.netrc."""
-    return requests.get(url, auth=lambda request: request, timeout=30, **kwargs)
+    """GET without a token, ignoring any login saved in ~/.netrc."""
+    with requests.Session() as session:
+        session.trust_env = False
+        return session.get(url, timeout=30, **kwargs)
 
 
 def last_page(resp: requests.Response) -> Optional[int]:
@@ -33,18 +39,23 @@ def last_page(resp: requests.Response) -> Optional[int]:
     return int(match.group(1)) if match else None
 
 
+def _read(url: str, **kwargs) -> requests.Response:
+    resp = get(url, **kwargs)
+    if resp.status_code in (403, 429):
+        raise PublicLimitReached(f"HTTP {resp.status_code} without a token")
+    resp.raise_for_status()
+    return resp
+
+
 def fetch_repo(full_name: str) -> Optional[dict]:
     """The fields of update_stats.REPO_FIELDS, or None when any could not be read."""
     try:
-        repo = get(f"{API}/repos/{full_name}")
+        data = _read(f"{API}/repos/{full_name}").json()
         # The repo endpoint counts pull requests as issues, so count issues by search.
-        issues = get(f"{API}/search/issues", params={
+        found = _read(f"{API}/search/issues", params={
             "q": f"repo:{full_name} is:issue is:open", "per_page": 1,
-        })
-        releases = get(f"{API}/repos/{full_name}/releases", params={"per_page": 1})
-        if not (repo.ok and issues.ok and releases.ok):
-            return None
-        data, found = repo.json(), issues.json()
+        }).json()
+        releases = _read(f"{API}/repos/{full_name}/releases", params={"per_page": 1})
         if found.get("incomplete_results"):
             return None
         return {

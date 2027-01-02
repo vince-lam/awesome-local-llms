@@ -21,11 +21,12 @@ Environment variables:
 
 import json
 import os
+import random
 import re
 import sys
 import time
 from datetime import date, datetime, timezone
-from typing import Dict, List, Optional
+from typing import Dict, Iterator, List, Optional
 
 import pandas as pd
 import requests
@@ -47,8 +48,8 @@ except ImportError:
 
 GRAPHQL_URL = "https://api.github.com/graphql"
 BATCH_SIZE = 25
-# Each read takes 3 of the 60 requests an hour GitHub allows without a token.
-MAX_PUBLIC_READS = 15
+# Each read takes one of the 10 searches a minute GitHub allows without a token.
+MAX_PUBLIC_READS = 10
 
 
 class GitHubRateLimited(RuntimeError):
@@ -793,16 +794,25 @@ def fetch_batch(
     return rows
 
 
-def fetch_refused(entries: List[Dict], taxonomy: Dict[str, Dict]) -> List[Dict]:
-    """Rows for public repos that refuse our token. Unreadable ones are left out."""
-    rows = []
-    for entry in entries[:MAX_PUBLIC_READS]:
-        node = github_public.fetch_repo(entry["repo"])
+def fetch_refused(
+    entries: List[Dict], taxonomy: Dict[str, Dict], deadline: float = float("inf"),
+) -> Iterator[Dict]:
+    """Yield rows for public repos that refuse our token. Unreadable ones are left out."""
+    read = 0
+    # A random order, so that repos over the cap are not the same ones every day.
+    for entry in random.sample(entries, min(len(entries), MAX_PUBLIC_READS)):
+        if time.monotonic() >= deadline:
+            break
+        try:
+            node = github_public.fetch_repo(entry["repo"])
+        except github_public.PublicLimitReached as exc:
+            print(f"  Stopping reads without a token: {exc}")
+            break
         if node is not None:
-            rows.append(build_row(entry, node, taxonomy))
-    if len(rows) < len(entries):
-        print(f"  {len(entries) - len(rows)} repo(s) refused our token and could not be read without it")
-    return rows
+            read += 1
+            yield build_row(entry, node, taxonomy)
+    if read < len(entries):
+        print(f"  {len(entries) - read} repo(s) refused our token and could not be read without it")
 
 
 # ---------------------------------------------------------------------------

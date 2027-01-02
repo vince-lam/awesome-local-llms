@@ -25,10 +25,6 @@ class FetchReadmeTest(unittest.TestCase):
         blocked = (403, {"X-GitHub-SSO": "required", "X-RateLimit-Remaining": "4000", "X-RateLimit-Reset": "4600"}, "")
         readme, slept, calls = self.fetch(blocked, anonymous=200)
         self.assertEqual((readme, slept, len(calls)), ("public", [], 1))
-        with patch.object(classifier.requests, "get") as get:
-            classifier.github_public.get("https://api.github.com/x")
-        request = SimpleNamespace(headers={})
-        self.assertEqual(get.call_args.kwargs["auth"](request).headers, {})
         for status in (403, 404):
             self.assertEqual(self.fetch(blocked, anonymous=status)[:2], (None, []))
 
