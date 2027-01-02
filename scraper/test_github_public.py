@@ -42,7 +42,24 @@ def public(url, **_):
     return reply(body=[{}], headers={"Link": '<https://api.github.com/x?per_page=1&page=12>; rel="last"'})
 
 
-class AnonymousGetTest(unittest.TestCase):
+class PublicTest(unittest.TestCase):
+    def setUp(self):
+        reset = patch.object(github_public, "_limit_reached", False)
+        reset.start()
+        self.addCleanup(reset.stop)
+
+
+class AnonymousGetTest(PublicTest):
+    def test_a_limit_stops_every_later_request_but_a_plain_refusal_does_not(self):
+        replies = [reply(403, text="Repository access blocked"), reply(200, body={}), reply(429)]
+        with patch.object(github_public.requests.Session, "get", side_effect=replies) as get:
+            self.assertEqual(github_public.get("x").status_code, 403)
+            self.assertTrue(github_public.get("x").ok)
+            for _ in range(2):
+                with self.assertRaises(github_public.PublicLimitReached):
+                    github_public.get("x")
+        self.assertEqual(get.call_count, 3)
+
     def test_no_saved_login_is_sent_even_after_a_redirect(self):
         sent = []
 
@@ -74,7 +91,7 @@ class RefusesTokenTest(unittest.TestCase):
             self.assertEqual(github_public.refuses_token(response), expected)
 
 
-class CollectTest(unittest.TestCase):
+class CollectTest(PublicTest):
     def collect(self, get, entries=("a/one", "acme/tool", "a/gone")):
         manifest = {"date": "2027-01-02", "entries": [{"repo": name} for name in entries]}
         response = Mock(ok=True, status_code=200)
@@ -132,11 +149,36 @@ class CollectTest(unittest.TestCase):
         self.assertEqual(len(self.reads(return_value=node)[0]), 3)
 
     def test_a_throttled_read_makes_no_more_requests(self):
-        for status in (403, 429):
-            with patch.object(github_public, "get", side_effect=[public("x/repos/acme/tool"), reply(status)]) as get:
-                with self.assertRaises(github_public.PublicLimitReached):
-                    github_public.fetch_repo("acme/tool")
-            self.assertEqual(get.call_count, 2)
+        replies = [public("x/repos/acme/tool"), reply(429)]
+        with patch.object(github_public.requests.Session, "get", side_effect=replies) as get:
+            with self.assertRaises(github_public.PublicLimitReached):
+                github_public.fetch_repo("acme/tool")
+        self.assertEqual(get.call_count, 2)
+
+    def test_a_renamed_repo_is_searched_by_its_new_name(self):
+        asked = []
+
+        def get(url, params=None):
+            asked.append((url, (params or {}).get("q", "")))
+            return public("x/repos/acme/tool" if url.endswith("/old/name") else url)
+        with patch.object(github_public, "get", side_effect=get):
+            self.assertEqual(github_public.fetch_repo("old/name")["nameWithOwner"], "acme/tool")
+        self.assertTrue(asked[1][1].startswith("repo:acme/tool "))
+        self.assertTrue(asked[2][0].endswith("/repos/acme/tool/releases"))
+
+    def test_a_token_rate_limit_ends_the_shard_without_public_reads(self):
+        def fetch(_, batch, __, refused):
+            if refused or batch[0]["repo"] == "a/two":
+                raise stats.GitHubRateLimited("limit")
+            refused.extend(batch)
+            return []
+        entries = [{"repo": "a/one"}, {"repo": "a/two"}]
+        with tempfile.TemporaryDirectory() as directory, patch.object(stats, "BATCH_SIZE", 1), \
+             patch.object(daily, "shard_entries", return_value=entries), patch.object(daily.time, "sleep"), \
+             patch.object(stats, "fetch_batch", side_effect=fetch), \
+             patch.object(github_public, "fetch_repo") as read:
+            self.assertFalse(daily.collect({}, 0, None, Path(directory) / "c.json", None, TAXONOMY))
+        read.assert_not_called()
 
     def test_each_row_is_saved_before_the_next_read(self):
         entries = ["acme/one", "acme/two"]
@@ -169,6 +211,14 @@ class ContributorCountTest(unittest.TestCase):
         self.assertEqual(self.count(REFUSED, pages), (31, 1))
         self.assertEqual(self.count(REFUSED, reply(403)), (None, 1))
 
+    def test_a_repo_left_by_a_public_limit_is_tried_again_and_the_rest_continue(self):
+        db = Mock()
+        db.query.side_effect = [[(14,)], [(0,)], [("acme/tool",), ("a/one",)]]
+        answers = [github_public.PublicLimitReached("limit"), ("a/one", 4)]
+        with patch.object(stats, "_fetch_one_contributor_count", side_effect=answers):
+            self.assertTrue(daily.refresh_contributors(db, None, "2027-01-03"))
+        self.assertEqual([args[0] for _, args in db.executemany.call_args.args[0]], ["a/one"])
+
     def test_a_real_limit_still_stops_it(self):
         with self.assertRaises(stats.GitHubRateLimited):
             self.count(reply(403, text="API rate limit exceeded"))
@@ -179,10 +229,14 @@ class OwnerCountryTest(unittest.TestCase):
         db = Mock()
         db.query.return_value = [["acme", "Organization"], ["a", "User"]]
         session = Mock(get=Mock(side_effect=[REFUSED, reply(body={"location": "Japan"})]))
-        for anonymous, expected in [(reply(body={"location": "France"}), ["FR", "JP"]), (reply(403), ["JP"])]:
+        for anonymous, expected in [
+            ([reply(body={"location": "France"})], ["FR", "JP"]),
+            ([reply(403)], ["JP"]),
+            (github_public.PublicLimitReached("limit"), ["JP"]),
+        ]:
             db.reset_mock()
             session.get.side_effect = [REFUSED, reply(body={"location": "Japan"})]
-            with patch.object(github_public, "get", return_value=anonymous), patch.object(stats.time, "sleep"):
+            with patch.object(github_public, "get", side_effect=anonymous), patch.object(stats.time, "sleep"):
                 stats.owner_country_pass(db, session)
             self.assertEqual([args[0] for _, args in db.executemany.call_args.args[0]], expected)
 

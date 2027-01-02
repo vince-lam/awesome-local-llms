@@ -10,6 +10,7 @@ from pathlib import Path
 
 import pandas as pd
 
+from scraper import github_public
 from scraper import update_stats as stats
 
 SHARD_COUNT = 4
@@ -131,6 +132,7 @@ def collect(manifest, shard, previous, output, session, taxonomy, *, budget=SHAR
             time.sleep(0.5)
     except stats.GitHubRateLimited as exc:
         print(f"Stopping collection: {exc}", flush=True)
+        refused.clear()  # A rerun resumes them from the checkpoint.
 
     # A repo that can't be read stays out of the results, so it counts as unresolved
     # rather than as gone from GitHub.
@@ -228,7 +230,11 @@ def refresh_contributors(db, session, day, *, budget=CONTRIBUTOR_BUDGET_SECONDS)
             if time.monotonic() >= deadline:
                 print("Contributor time budget reached", flush=True)
                 break
-            _, count = stats._fetch_one_contributor_count(session, name)
+            try:
+                _, count = stats._fetch_one_contributor_count(session, name)
+            except github_public.PublicLimitReached as exc:
+                print(f"  {name}: left for the next run: {exc}", flush=True)
+                continue
             writes.append((upsert, [name, count, day]))
             attempted += 1
             if len(writes) == 25:

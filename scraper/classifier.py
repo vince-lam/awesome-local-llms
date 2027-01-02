@@ -180,7 +180,7 @@ def fetch_readme(session: requests.Session, full_name: str,
     if github_public.refuses_token(resp):
         try:
             resp = github_public.get(url, headers=headers)
-        except requests.RequestException:
+        except (requests.RequestException, github_public.PublicLimitReached):
             return None
         if resp.status_code == 404:  # No README, or the repo is private now.
             return None

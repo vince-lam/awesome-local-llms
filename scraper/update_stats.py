@@ -1083,7 +1083,7 @@ def owner_country_pass(
             response = session.get(url, timeout=15)
             if github_public.refuses_token(response):
                 response = github_public.get(url)
-                if response.status_code in (403, 429):
+                if response.status_code == 403:
                     continue
             if response.status_code in (403, 429):
                 print("Stopping owner country lookup: GitHub limit reached")
@@ -1098,7 +1098,7 @@ def owner_country_pass(
                 "UPDATE repos SET owner_country = ? WHERE owner = ? AND owner_country IS NULL",
                 [country or "", owner],
             ))
-        except (requests.RequestException, ValueError) as exc:
+        except (requests.RequestException, ValueError, github_public.PublicLimitReached) as exc:
             print(f"Owner country lookup failed for {owner}: {exc}")
         if len(updates) >= 25:
             db.executemany(updates)

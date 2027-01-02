@@ -27,6 +27,9 @@ class FetchReadmeTest(unittest.TestCase):
         self.assertEqual((readme, slept, len(calls)), ("public", [], 1))
         for status in (403, 404):
             self.assertEqual(self.fetch(blocked, anonymous=status)[:2], (None, []))
+        with patch.object(classifier.github_public, "_limit_reached", True):
+            session = Mock(get=Mock(return_value=SimpleNamespace(status_code=403, headers=blocked[1], text="")))
+            self.assertIsNone(classifier.fetch_readme(session, "acme/tool"))
 
     def test_waits_only_as_long_as_the_limit_needs(self):
         ok = (200, {}, "read")
