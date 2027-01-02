@@ -39,12 +39,16 @@ except ImportError:
     _pycountry = None  # type: ignore[assignment]
 
 try:
+    from . import github_public
     from .labels import CATEGORIES, ensure_columns
 except ImportError:
+    import github_public
     from labels import CATEGORIES, ensure_columns
 
 GRAPHQL_URL = "https://api.github.com/graphql"
 BATCH_SIZE = 25
+# Each read takes 3 of the 60 requests an hour GitHub allows without a token.
+MAX_PUBLIC_READS = 15
 
 
 class GitHubRateLimited(RuntimeError):
@@ -517,13 +521,14 @@ def _fetch_one_contributor_count(
     session: requests.Session,
     full_name: str,
 ) -> tuple[str, Optional[int]]:
+    url = f"https://api.github.com/repos/{full_name}/contributors"
+    params = {"per_page": 1, "anon": 1}
     try:
-        resp = session.get(
-            f"https://api.github.com/repos/{full_name}/contributors",
-            params={"per_page": 1, "anon": 1},
-            timeout=15,
-        )
-        if resp.status_code in (403, 429) or int(resp.headers.get("X-RateLimit-Remaining", 1000)) < 100:
+        resp = session.get(url, params=params, timeout=15)
+        if github_public.refuses_token(resp):
+            # Its own small allowance says nothing about the token's, so skip that check.
+            resp = github_public.get(url, params=params)
+        elif resp.status_code in (403, 429) or int(resp.headers.get("X-RateLimit-Remaining", 1000)) < 100:
             raise GitHubRateLimited("Contributor API limit reached")
 
         # 204 means the repo is genuinely empty, so zero is the real count.
@@ -534,10 +539,9 @@ def _fetch_one_contributor_count(
         if not resp.ok:
             return full_name, None
 
-        link = resp.headers.get("Link", "")
-        m = re.search(r'[?&]page=(\d+)>;\s*rel="last"', link)
-        if m:
-            return full_name, int(m.group(1))
+        count = github_public.last_page(resp)
+        if count:
+            return full_name, count
         body = resp.json()
         return full_name, len(body) if isinstance(body, list) else 0
     except GitHubRateLimited:
@@ -655,12 +659,86 @@ def build_query(batch: List[Dict]) -> str:
     return "query {\n" + "\n".join(parts) + "\n}"
 
 
+def build_row(entry: Dict, node: Dict, taxonomy: Dict[str, Dict]) -> Dict:
+    """One output row from a tracked entry and its GitHub fields."""
+    repo = node.get("nameWithOwner") or entry["repo"]
+    sub_lookup = taxonomy["subcategories"]
+    cat_lookup = taxonomy["categories"]
+    kw_lookup = taxonomy["keywords"]
+
+    # Subcategories: new `subcategories` field, falling back to legacy `tags`.
+    slugs: List[str] = entry.get("subcategories") or entry.get("tags", [])
+    tag_names = [sub_lookup[s]["name"] for s in slugs if s in sub_lookup]
+
+    # Category: explicit `category` slug; else derive from the subcategories.
+    cat_slug = entry.get("category")
+    if cat_slug and cat_slug in cat_lookup:
+        cat_names = [cat_lookup[cat_slug]]
+    else:
+        cat_names = list(dict.fromkeys(
+            sub_lookup[s]["category"] for s in slugs if s in sub_lookup
+        ))
+
+    keyword_slugs: List[str] = entry.get("keywords", [])
+    keyword_names = [kw_lookup.get(k, k) for k in keyword_slugs]
+
+    platforms: List[str] = entry.get("platforms", [])
+    backends: List[str] = entry.get("backends", [])
+
+    pushed = node.get("pushedAt") or ""
+    days = hours = minutes = 0
+    if pushed:
+        dt = datetime.strptime(pushed, "%Y-%m-%dT%H:%M:%SZ").replace(tzinfo=timezone.utc)
+        delta = datetime.now(timezone.utc) - dt
+        days, rem = divmod(delta.total_seconds(), 86400)
+        hours, rem = divmod(rem, 3600)
+        minutes, _ = divmod(rem, 60)
+
+    created_raw = node.get("createdAt") or ""
+    repo_created_at = created_raw[:10] if created_raw else None  # YYYY-MM-DD
+
+    row = {
+        "_requested_repo": entry["repo"],
+        "Owner": repo.split("/")[0],
+        "Repository Name": repo.split("/")[1],
+        "owner_type": (node.get("owner") or {}).get("__typename"),
+        "repo_created_at": repo_created_at,
+        "Category": cat_names[0] if cat_names else "",
+        "Tags": ", ".join(tag_names),
+        "Keywords": ", ".join(keyword_names),
+        "Platforms": ", ".join(platforms),
+        "GPU Backends": ", ".join(backends),
+        "About": node.get("description") or "No description available",
+        "Stars": node.get("stargazerCount", 0),
+        "Forks": node.get("forkCount", 0),
+        "Issues": (node.get("openIssues") or {}).get("totalCount", 0),
+        "Contributors": 0,
+        "Releases": (node.get("releases") or {}).get("totalCount", 0),
+        "Watchers": (node.get("watchers") or {}).get("totalCount", 0),
+        "Time Since Last Commit": (
+            f"{int(days)} days, {int(hours)} hrs, {int(minutes)} mins"
+        ),
+        "License": (node.get("licenseInfo") or {}).get("name") or "No license",
+        "Languages": (node.get("primaryLanguage") or {}).get("name") or "",
+        "URL": f"https://github.com/{repo}",
+        "_stars": node.get("stargazerCount", 0),
+        "_days": int(days),
+    }
+    print(f"  ok: {repo} ({row['Stars']:,} ★)")
+    return row
+
+
 def fetch_batch(
     session: requests.Session,
     batch: List[Dict],
     taxonomy: Dict[str, Dict],
+    refused: Optional[List[Dict]] = None,
 ) -> Optional[List[Dict]]:
-    """Returns a list of rows on success, or None if the API was unreachable."""
+    """Returns a list of rows on success, or None if the API was unreachable.
+
+    Entries whose organisation refuses our token are added to `refused` and left out
+    of the rows, so they don't fail the rest of the batch. Read them with fetch_refused.
+    """
     query = build_query(batch)
     resp = _post(session, query)
     if resp is None:
@@ -690,85 +768,40 @@ def fetch_batch(
         error["path"][0] for error in errors
         if error.get("type") == "NOT_FOUND" and len(error.get("path") or []) == 1
     }
+    refused_aliases = {
+        error["path"][0] for error in errors
+        if error.get("type") == "FORBIDDEN" and len(error.get("path") or []) == 1
+    } if refused is not None else set()
+    explained = confirmed_missing | refused_aliases
     data = payload.get("data") or {}
-    if any(error.get("type") != "NOT_FOUND" or len(error.get("path") or []) != 1 for error in errors):
+    if any(len(error.get("path") or []) != 1 or error["path"][0] not in explained for error in errors):
         return None
-    if any(data.get(alias) is None and alias not in confirmed_missing for alias in missing):
+    if any(data.get(alias) is None and alias not in explained for alias in missing):
         return None
     rows = []
 
     for i, entry in enumerate(batch):
         node = data.get(f"r{i}")
+        if f"r{i}" in refused_aliases:
+            refused.append(entry)
+            continue
         if node is None:
             print(f"  skip: {entry['repo']} — null (private/deleted/renamed?)")
             continue
+        rows.append(build_row(entry, node, taxonomy))
 
-        repo = node.get("nameWithOwner") or entry["repo"]
-        sub_lookup = taxonomy["subcategories"]
-        cat_lookup = taxonomy["categories"]
-        kw_lookup = taxonomy["keywords"]
+    return rows
 
-        # Subcategories: new `subcategories` field, falling back to legacy `tags`.
-        slugs: List[str] = entry.get("subcategories") or entry.get("tags", [])
-        tag_names = [sub_lookup[s]["name"] for s in slugs if s in sub_lookup]
 
-        # Category: explicit `category` slug; else derive from the subcategories.
-        cat_slug = entry.get("category")
-        if cat_slug and cat_slug in cat_lookup:
-            cat_names = [cat_lookup[cat_slug]]
-        else:
-            cat_names = list(dict.fromkeys(
-                sub_lookup[s]["category"] for s in slugs if s in sub_lookup
-            ))
-
-        keyword_slugs: List[str] = entry.get("keywords", [])
-        keyword_names = [kw_lookup.get(k, k) for k in keyword_slugs]
-
-        platforms: List[str] = entry.get("platforms", [])
-        backends: List[str] = entry.get("backends", [])
-
-        pushed = node.get("pushedAt") or ""
-        days = hours = minutes = 0
-        if pushed:
-            dt = datetime.strptime(pushed, "%Y-%m-%dT%H:%M:%SZ").replace(tzinfo=timezone.utc)
-            delta = datetime.now(timezone.utc) - dt
-            days, rem = divmod(delta.total_seconds(), 86400)
-            hours, rem = divmod(rem, 3600)
-            minutes, _ = divmod(rem, 60)
-
-        created_raw = node.get("createdAt") or ""
-        repo_created_at = created_raw[:10] if created_raw else None  # YYYY-MM-DD
-
-        row = {
-            "_requested_repo": entry["repo"],
-            "Owner": repo.split("/")[0],
-            "Repository Name": repo.split("/")[1],
-            "owner_type": (node.get("owner") or {}).get("__typename"),
-            "repo_created_at": repo_created_at,
-            "Category": cat_names[0] if cat_names else "",
-            "Tags": ", ".join(tag_names),
-            "Keywords": ", ".join(keyword_names),
-            "Platforms": ", ".join(platforms),
-            "GPU Backends": ", ".join(backends),
-            "About": node.get("description") or "No description available",
-            "Stars": node.get("stargazerCount", 0),
-            "Forks": node.get("forkCount", 0),
-            "Issues": (node.get("openIssues") or {}).get("totalCount", 0),
-            "Contributors": 0,
-            "Releases": (node.get("releases") or {}).get("totalCount", 0),
-            "Watchers": (node.get("watchers") or {}).get("totalCount", 0),
-            "Time Since Last Commit": (
-                f"{int(days)} days, {int(hours)} hrs, {int(minutes)} mins"
-            ),
-            "License": (node.get("licenseInfo") or {}).get("name") or "No license",
-            "Languages": (node.get("primaryLanguage") or {}).get("name") or "",
-            "URL": f"https://github.com/{repo}",
-            "_stars": node.get("stargazerCount", 0),
-            "_days": int(days),
-        }
-        print(f"  ok: {repo} ({row['Stars']:,} ★)")
-        rows.append(row)
-
+def fetch_refused(entries: List[Dict], taxonomy: Dict[str, Dict]) -> List[Dict]:
+    """Rows for public repos that refuse our token. Unreadable ones are left out."""
+    rows = []
+    for entry in entries[:MAX_PUBLIC_READS]:
+        node = github_public.fetch_repo(entry["repo"])
+        if node is not None:
+            rows.append(build_row(entry, node, taxonomy))
+    if len(rows) < len(entries):
+        print(f"  {len(entries) - len(rows)} repo(s) refused our token and could not be read without it")
     return rows
 
 
@@ -781,12 +814,13 @@ def fetch_all(
     entries: List[Dict],
     taxonomy: Dict[str, Dict],
 ) -> pd.DataFrame:
-    rows = []
+    rows, refused = [], []
     for offset in range(0, len(entries), BATCH_SIZE):
-        result = fetch_batch(session, entries[offset:offset + BATCH_SIZE], taxonomy)
+        result = fetch_batch(session, entries[offset:offset + BATCH_SIZE], taxonomy, refused)
         if result is None:
             raise RuntimeError("Batch failed. Use the checkpointed daily workflow to resume.")
         rows.extend(result)
+    rows.extend(fetch_refused(refused, taxonomy))
     if not rows:
         raise RuntimeError("No repository data fetched")
     return pd.DataFrame(rows).sort_values(by="_stars", ascending=False).reset_index(drop=True)
@@ -1035,7 +1069,12 @@ def owner_country_pass(
             break
         endpoint = "orgs" if owner_type == "Organization" else "users"
         try:
-            response = session.get(f"https://api.github.com/{endpoint}/{owner}", timeout=15)
+            url = f"https://api.github.com/{endpoint}/{owner}"
+            response = session.get(url, timeout=15)
+            if github_public.refuses_token(response):
+                response = github_public.get(url)
+                if response.status_code in (403, 429):
+                    continue
             if response.status_code in (403, 429):
                 print("Stopping owner country lookup: GitHub limit reached")
                 break

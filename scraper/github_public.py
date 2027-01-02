@@ -1,0 +1,66 @@
+"""Read public repos whose organisation refuses our GitHub token.
+
+Some organisations refuse a token because of its lifetime or their sign-in rules.
+Their public repos are still readable without one, within 60 requests an hour.
+"""
+
+import re
+from typing import Optional
+
+import requests
+
+API = "https://api.github.com"
+
+
+def refuses_token(resp: requests.Response) -> bool:
+    """True when an organisation's rules refused the token, not a rate limit."""
+    if resp.status_code != 403:
+        return False
+    if "X-GitHub-SSO" in resp.headers:
+        return True
+    text = (resp.text or "").lower()
+    return "organization" in text and "rate limit" not in text
+
+
+def get(url: str, **kwargs) -> requests.Response:
+    """GET without a token. The empty auth stops requests adding a login from ~/.netrc."""
+    return requests.get(url, auth=lambda request: request, timeout=30, **kwargs)
+
+
+def last_page(resp: requests.Response) -> Optional[int]:
+    """The number of items, from the last page link of a one-item page."""
+    match = re.search(r'[?&]page=(\d+)>;\s*rel="last"', resp.headers.get("Link", ""))
+    return int(match.group(1)) if match else None
+
+
+def fetch_repo(full_name: str) -> Optional[dict]:
+    """The fields of update_stats.REPO_FIELDS, or None when any could not be read."""
+    try:
+        repo = get(f"{API}/repos/{full_name}")
+        # The repo endpoint counts pull requests as issues, so count issues by search.
+        issues = get(f"{API}/search/issues", params={
+            "q": f"repo:{full_name} is:issue is:open", "per_page": 1,
+        })
+        releases = get(f"{API}/repos/{full_name}/releases", params={"per_page": 1})
+        if not (repo.ok and issues.ok and releases.ok):
+            return None
+        data, found = repo.json(), issues.json()
+        if found.get("incomplete_results"):
+            return None
+        return {
+            "nameWithOwner": data["full_name"],
+            "owner": {"__typename": data["owner"]["type"]},
+            "createdAt": data["created_at"],
+            "description": data["description"],
+            "stargazerCount": data["stargazers_count"],
+            "forkCount": data["forks_count"],
+            "pushedAt": data["pushed_at"],
+            "primaryLanguage": {"name": data["language"]} if data["language"] else None,
+            "licenseInfo": {"name": data["license"]["name"]} if data["license"] else None,
+            "openIssues": {"totalCount": found["total_count"]},
+            "watchers": {"totalCount": data["subscribers_count"]},
+            "releases": {"totalCount": last_page(releases) or len(releases.json())},
+        }
+    except (requests.RequestException, ValueError, KeyError, TypeError) as exc:
+        print(f"  {full_name}: could not be read without a token: {exc}")
+        return None

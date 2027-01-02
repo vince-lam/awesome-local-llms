@@ -17,7 +17,7 @@ class FetchReadmeTest(unittest.TestCase):
         public = SimpleNamespace(status_code=anonymous or 0, headers={}, ok=anonymous == 200, text="public")
         with patch.object(classifier.time, "sleep") as sleep, \
              patch.object(classifier.time, "time", return_value=1000), \
-             patch.object(classifier.requests, "get", return_value=public) as get, patch("builtins.print"):
+             patch.object(classifier.github_public, "get", return_value=public) as get, patch("builtins.print"):
             readme = classifier.fetch_readme(session, "acme/tool")
         return readme, [call.args[0] for call in sleep.call_args_list], get.call_args_list
 
@@ -25,9 +25,10 @@ class FetchReadmeTest(unittest.TestCase):
         blocked = (403, {"X-GitHub-SSO": "required", "X-RateLimit-Remaining": "4000", "X-RateLimit-Reset": "4600"}, "")
         readme, slept, calls = self.fetch(blocked, anonymous=200)
         self.assertEqual((readme, slept, len(calls)), ("public", [], 1))
-        self.assertNotIn("Authorization", calls[0].kwargs["headers"])
+        with patch.object(classifier.requests, "get") as get:
+            classifier.github_public.get("https://api.github.com/x")
         request = SimpleNamespace(headers={})
-        self.assertEqual(calls[0].kwargs["auth"](request).headers, {})
+        self.assertEqual(get.call_args.kwargs["auth"](request).headers, {})
         for status in (403, 404):
             self.assertEqual(self.fetch(blocked, anonymous=status)[:2], (None, []))
 

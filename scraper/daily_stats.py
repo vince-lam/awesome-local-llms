@@ -93,15 +93,22 @@ def collect(manifest, shard, previous, output, session, taxonomy, *, budget=SHAR
     pending = [entry for entry in entries if entry["repo"] not in results]
     deadline = time.monotonic() + budget
     consecutive_failures = 0
+    refused = []
 
     def fetch(batch):
         if time.monotonic() >= deadline:
             return False
-        rows = stats.fetch_batch(session, batch, taxonomy)
+        blocked = []
+        rows = stats.fetch_batch(session, batch, taxonomy, blocked)
         if rows is None:
             return False
+        refused.extend(blocked)
+        waiting = {entry["repo"] for entry in blocked}
         by_name = {row["_requested_repo"]: row for row in rows}
-        results.update((entry["repo"], by_name.get(entry["repo"])) for entry in batch)
+        results.update(
+            (entry["repo"], by_name.get(entry["repo"]))
+            for entry in batch if entry["repo"] not in waiting
+        )
         save_json(output, checkpoint)
         return True
 
@@ -124,6 +131,12 @@ def collect(manifest, shard, previous, output, session, taxonomy, *, budget=SHAR
             time.sleep(0.5)
     except stats.GitHubRateLimited as exc:
         print(f"Stopping collection: {exc}", flush=True)
+
+    # A repo that can't be read stays out of the results, so it counts as unresolved
+    # rather than as gone from GitHub.
+    if refused:
+        results.update((row["_requested_repo"], row) for row in stats.fetch_refused(refused, taxonomy))
+        save_json(output, checkpoint)
 
     print(f"Shard {shard}: checked {len(results)}/{len(entries)} repositories", flush=True)
     return has_shard_coverage(results, len(entries))
