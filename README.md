@@ -2,7 +2,7 @@
 
 # 👋 Awesome Local LLMs
 
-### 10,000+ open-source LLM, agent, and local inference repos, tracked daily
+### <!-- REPO_COUNT -->16,000+<!-- /REPO_COUNT --> open-source AI repos, tracked daily
 
 [**llmrepos.com**](https://llmrepos.com) sorts them by how fast they are gaining stars, not by how many they have.
 
@@ -19,27 +19,27 @@
 
 ## What this is
 
-A curated list of open-source projects for building with LLMs, covering the whole stack: model weights, training code, inference runtimes, agent frameworks, end-user apps, and the lists and tutorials that help you learn.
+A directory of open-source AI projects, covering the whole stack: models, training code, inference, agent frameworks, skills and MCP servers, finished apps, and the guides that help you learn.
 
 Each repo is checked once a day for stars, 1d/7d/30d star growth, forks, contributors, open issues, language, license, creation date, and time since last commit.
 
 Two ways to use it:
 
-- [**llmrepos.com**](https://llmrepos.com) has all 11,000+ repos, with search, growth sorting, and filters by category, subcategory, language, and license.
+- [**llmrepos.com**](https://llmrepos.com) has all <!-- REPO_COUNT -->16,000+<!-- /REPO_COUNT --> repos, with search, growth sorting, and filters by category, format, language, and license.
 - **This README** mixes established leaders with projects gaining stars this week, regenerated every Monday.
 
 Projects are organised into eight categories:
 
-- **AI Engineering**: agent SDKs, orchestration, prompting & scaffolding, memory/RAG, tools & integrations, MCP, evaluation, and guardrails
-- **Applications**: coding assistants, personal agents, productivity, content creation, research, data analytics, and automation
-- **Infrastructure**: local runtimes, production serving, distributed & edge inference, optimisation, gateways, observability, and vector search
-- **Model Development**: fine-tuning, training, RLHF, deep learning frameworks, dataset engineering, and interpretability
-- **Models**: foundation, vision, audio/speech, embedding, on-device, and domain-specific model releases
-- **Lists**: curated collections of prompts, tools, models, papers, and datasets
-- **Tutorials**: getting-started guides, courses, roadmaps, and interview prep
-- **Misc**: everything else
+- **Learn**: guides, courses, curated lists, and prompt collections
+- **Models & Training**: model weights, training and fine-tuning tools, machine learning frameworks, datasets, robotics, and research code
+- **Inference**: local runtimes, production serving, optimisation, and LLM gateways
+- **Skills & Add-ons**: skills, plugins, and MCP servers for agents such as Claude Code, Codex, and Cursor
+- **Frameworks & Tooling**: agent frameworks, MCP tooling, RAG, sandboxes, evals, observability, and guardrails for building AI apps
+- **Agents**: coding, personal, research, and specialist agents, and tools that run several at once
+- **Apps**: finished products that use AI, from image and video to productivity, chat, and developer tools
+- **Builder Tools**: software that isn't about AI but is useful to developers and their agents
 
-Each repo is tagged with one **category**, one or more **subcategories**, and a set of cross-cutting **keywords** (techniques, integrations, modalities, and domains such as `RAG`, `MCP`, or `Context engineering`).
+Each repo has one **category** and up to three **subcategories**. It may also list its **format** (such as app, CLI, library, or MCP server), who it is **made for**, and **keywords** such as `RAG` or `Context engineering`.
 
 **Contributions are welcome!** [Open an issue](https://github.com/vince-lam/awesome-local-llms/issues/new/choose) to suggest a missing repo, correct a listing, or improve the site.
 
@@ -49,10 +49,10 @@ This started in 2024 as a markdown list of local LLM tools that I edited by hand
 
 | | 2024 | 2026 |
 |---|---|---|
-| Repos tracked | ~40, picked by hand | 8,600+, found via the GitHub API and classified automatically |
+| Repos tracked | ~40, picked by hand | <!-- REPO_COUNT -->16,000+<!-- /REPO_COUNT -->, found via the GitHub API and classified automatically |
 | Refresh | Manual, later weekly | Daily, via GitHub Actions into a [Turso](https://turso.tech) (libSQL) database |
 | Ranking | Total stars | 1d/7d/30d star growth, so a repo shows up within days of taking off |
-| Scope | Local inference and chat UIs | Agents, RAG, coding assistants, serving, model development, evals |
+| Scope | Local inference and chat UIs | All of AI: agents, skills, MCP servers, frameworks, apps, models, training, inference, and learning material |
 | Surface | This README | [llmrepos.com](https://llmrepos.com), plus this README |
 
 ## Elsewhere
