@@ -204,3 +204,26 @@ jobs:
           SNAPSHOT_DATE: ${{ needs.publish.outputs.snapshot-date }}
           PYTHONUNBUFFERED: "1"
         run: python -m scraper.daily_stats contributors --run-started "$SNAPSHOT_DATE"
+
+  star-history:
+    needs: [publish, contributors]
+    if: ${{ !cancelled() && needs.publish.result == 'success' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: scraper/requirements.txt
+      - run: pip install -r scraper/requirements.txt
+      - name: Estimate the past 30 days for newly added repos
+        env:
+          GITHUB_API_TOKEN: ${{ secrets.STATS_GH_PAT }}
+          TURSO_DATABASE_URL: ${{ secrets.TURSO_DATABASE_URL }}
+          TURSO_AUTH_TOKEN: ${{ secrets.TURSO_AUTH_TOKEN }}
+          WEB_REVALIDATE_URL: ${{ vars.WEB_REVALIDATE_URL }}
+          WEB_REVALIDATE_SECRET: ${{ secrets.WEB_REVALIDATE_SECRET }}
+          PYTHONUNBUFFERED: "1"
+        run: python -m scraper.star_history --limit 1000 --apply

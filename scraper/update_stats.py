@@ -449,6 +449,9 @@ def reconcile_repository_names(db: TursoClient, df: pd.DataFrame) -> pd.DataFram
                 # A redirect proves the repo is on GitHub, so that reason doesn't carry over.
                 ("UPDATE repos SET hidden_reason = (SELECT NULLIF(hidden_reason, 'not_on_github') FROM repos WHERE id = ?) WHERE id = ? AND hidden_reason IS NULL",
                  [source[0], target[0]]),
+                # Keep only our own counts; star_history.py estimates any missing days again.
+                ("DELETE FROM snapshots WHERE repo_id IN (?, ?) AND scraped_date < (SELECT tracked_since FROM repos WHERE id = repo_id)", [source[0], target[0]]),
+                ("UPDATE repos SET tracked_since = NULL WHERE id = ?", [target[0]]),
                 ("INSERT INTO snapshots (repo_id, scraped_date, stars, forks, issues, releases, watchers, days_since_commit, license, primary_language, contributors) SELECT ?, scraped_date, stars, forks, issues, releases, watchers, days_since_commit, license, primary_language, contributors FROM snapshots WHERE repo_id = ? AND true ON CONFLICT(repo_id, scraped_date) DO NOTHING", [target[0], source[0]]),
                 ("DELETE FROM snapshots WHERE repo_id = ?", [source[0]]),
                 ("DELETE FROM repos WHERE id = ?", [source[0]]),
