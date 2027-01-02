@@ -39,9 +39,9 @@ except ImportError:
     _pycountry = None  # type: ignore[assignment]
 
 try:
-    from .labels import ensure_columns
+    from .labels import CATEGORIES, ensure_columns
 except ImportError:
-    from labels import ensure_columns
+    from labels import CATEGORIES, ensure_columns
 
 GRAPHQL_URL = "https://api.github.com/graphql"
 BATCH_SIZE = 25
@@ -60,6 +60,7 @@ OUTPUT_DIR = os.path.join(REPO_ROOT, "outputs")
 
 BEGIN_TABLE_MARKER = "<!-- BEGIN_TABLE -->"
 END_TABLE_MARKER = "<!-- END_TABLE -->"
+REPO_COUNT_PATTERN = re.compile(r"(<!-- REPO_COUNT -->)[^<]*(<!-- /REPO_COUNT -->)")
 
 # README ranking filters
 MIN_STARS = 100
@@ -67,6 +68,7 @@ MAX_DAYS_SINCE_COMMIT = 60
 README_OVERALL_N = 20
 README_TRENDING_N = 20
 README_CATEGORY_N = 3
+CATEGORY_NAMES = {slug: name for slug, name, _, _ in CATEGORIES}
 
 FULL_COLUMNS = [
     "Owner", "Repository Name", "Category", "Tags", "Keywords", "Platforms",
@@ -811,14 +813,15 @@ def write_csv(df: pd.DataFrame) -> str:
 
 
 def attach_growth_metrics(db: TursoClient, df: pd.DataFrame) -> pd.DataFrame:
-    """Attach refreshed seven-day star deltas to the live GitHub rows."""
-    rows = db.query("SELECT full_name, delta_7d FROM repos")
-    deltas = {full_name: delta for full_name, delta in rows}
+    """Attach the seven-day star change and site category. Drops repos hidden from the site."""
+    rows = db.query("SELECT full_name, delta_7d, primary_category, hidden_reason FROM repos")
+    known = {full_name: values for full_name, *values in rows}
+    names = df["Owner"] + "/" + df["Repository Name"]
+    values = [known.get(name, (None, None, None)) for name in names]
     result = df.copy()
-    result["_delta_7d"] = result.apply(
-        lambda row: deltas.get(f'{row["Owner"]}/{row["Repository Name"]}'), axis=1
-    )
-    return result
+    result["_delta_7d"] = [delta for delta, _, _ in values]
+    result["_category"] = [category for _, category, _ in values]
+    return result[[not hidden for _, _, hidden in values]]
 
 
 def _markdown_cell(value: object) -> str:
@@ -844,7 +847,7 @@ def _ranking_table(rows: pd.DataFrame, include_category: bool = True) -> str:
             "7d growth": _growth_label(int(row["_stars"]), row["_delta_7d"]),
         }
         if include_category:
-            record["Category"] = _markdown_cell(row["Category"])
+            record["Category"] = CATEGORY_NAMES.get(row["_category"], "")
         record["About"] = _markdown_cell(row["About"])
         records.append(record)
     return tabulate(records, headers="keys", tablefmt="github", showindex=False)
@@ -884,12 +887,9 @@ def build_markdown_table(df: pd.DataFrame) -> str:
         + _ranking_table(trending),
     ]
 
-    with open(TAXONOMY_FILE, "r", encoding="utf-8") as f:
-        categories = json.load(f)
     category_sections = []
-    for category in categories:
-        name, slug = category["category"], category["slug"]
-        candidates = movers[(movers["Category"] == name) & ~movers["URL"].isin(used)]
+    for slug, name in CATEGORY_NAMES.items():
+        candidates = movers[(movers["_category"] == slug) & ~movers["URL"].isin(used)]
         selected = candidates.head(README_CATEGORY_N)
         if selected.empty:
             continue
@@ -910,7 +910,7 @@ def build_markdown_table(df: pd.DataFrame) -> str:
     return md
 
 
-def update_readme(markdown_table: str) -> None:
+def update_readme(markdown_table: str, repo_count: int) -> None:
     with open(README_FILE, "r", encoding="utf-8") as f:
         content = f.read()
 
@@ -926,6 +926,9 @@ def update_readme(markdown_table: str) -> None:
             "Error: README.md is missing the '*Last Updated: ...*' line that "
             "sits directly above the generated rankings."
         )
+
+    # Rounded down, so the README never claims more repos than the site has.
+    content = REPO_COUNT_PATTERN.sub(rf"\g<1>{repo_count // 1000 * 1000:,}+\g<2>", content)
 
     start = content.find(BEGIN_TABLE_MARKER)
     end = content.find(END_TABLE_MARKER)
@@ -1126,7 +1129,7 @@ def main() -> None:
     # README update: weekly in CI (controlled by UPDATE_README env var),
     # always when running locally
     if not os.getenv("CI") or os.getenv("UPDATE_README"):
-        update_readme(build_markdown_table(df))
+        update_readme(build_markdown_table(df), len(df))
     else:
         print("Skipping README update (daily CI run)")
 

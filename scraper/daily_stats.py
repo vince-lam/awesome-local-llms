@@ -182,7 +182,7 @@ def publish(manifest, directory, *, write_readme=False):
     stats.invalidate_website_cache()
     if write_readme:
         df = stats.attach_growth_metrics(db, df)
-        stats.update_readme(stats.build_markdown_table(df))
+        stats.update_readme(stats.build_markdown_table(df), len(df))
 
 
 def refresh_contributors(db, session, day, *, budget=CONTRIBUTOR_BUDGET_SECONDS):
