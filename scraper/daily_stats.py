@@ -10,6 +10,7 @@ from pathlib import Path
 
 import pandas as pd
 
+from scraper import github_public
 from scraper import update_stats as stats
 
 SHARD_COUNT = 4
@@ -93,15 +94,22 @@ def collect(manifest, shard, previous, output, session, taxonomy, *, budget=SHAR
     pending = [entry for entry in entries if entry["repo"] not in results]
     deadline = time.monotonic() + budget
     consecutive_failures = 0
+    refused = []
 
     def fetch(batch):
         if time.monotonic() >= deadline:
             return False
-        rows = stats.fetch_batch(session, batch, taxonomy)
+        blocked = []
+        rows = stats.fetch_batch(session, batch, taxonomy, blocked)
         if rows is None:
             return False
+        refused.extend(blocked)
+        waiting = {entry["repo"] for entry in blocked}
         by_name = {row["_requested_repo"]: row for row in rows}
-        results.update((entry["repo"], by_name.get(entry["repo"])) for entry in batch)
+        results.update(
+            (entry["repo"], by_name.get(entry["repo"]))
+            for entry in batch if entry["repo"] not in waiting
+        )
         save_json(output, checkpoint)
         return True
 
@@ -124,6 +132,13 @@ def collect(manifest, shard, previous, output, session, taxonomy, *, budget=SHAR
             time.sleep(0.5)
     except stats.GitHubRateLimited as exc:
         print(f"Stopping collection: {exc}", flush=True)
+        refused.clear()  # A rerun resumes them from the checkpoint.
+
+    # A repo that can't be read stays out of the results, so it counts as unresolved
+    # rather than as gone from GitHub.
+    for row in stats.fetch_refused(refused, taxonomy, deadline):
+        results[row["_requested_repo"]] = row
+        save_json(output, checkpoint)
 
     print(f"Shard {shard}: checked {len(results)}/{len(entries)} repositories", flush=True)
     return has_shard_coverage(results, len(entries))
@@ -215,7 +230,11 @@ def refresh_contributors(db, session, day, *, budget=CONTRIBUTOR_BUDGET_SECONDS)
             if time.monotonic() >= deadline:
                 print("Contributor time budget reached", flush=True)
                 break
-            _, count = stats._fetch_one_contributor_count(session, name)
+            try:
+                _, count = stats._fetch_one_contributor_count(session, name)
+            except github_public.PublicLimitReached as exc:
+                print(f"  {name}: left for the next run: {exc}", flush=True)
+                continue
             writes.append((upsert, [name, count, day]))
             attempted += 1
             if len(writes) == 25:

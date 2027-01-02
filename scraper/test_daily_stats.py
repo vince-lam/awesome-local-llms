@@ -31,7 +31,7 @@ class CheckpointTest(unittest.TestCase):
                 stats.GitHubRateLimited("test"),
             ]):
                 self.assertFalse(daily.collect(self.manifest, 0, None, previous, None, {}))
-            with patch.object(stats, "fetch_batch", side_effect=lambda _, entries, __: [
+            with patch.object(stats, "fetch_batch", side_effect=lambda _, entries, *__: [
                 row(entry["repo"]) for entry in entries
             ]) as fetch:
                 self.assertTrue(daily.collect(self.manifest, 0, daily.read_json(previous), resumed, None, {}))

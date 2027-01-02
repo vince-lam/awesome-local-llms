@@ -17,6 +17,11 @@ import time
 
 import requests
 
+try:
+    from . import github_public
+except ImportError:
+    import github_public
+
 MODEL = "gpt-6-luna"
 
 README_MAX_CHARS = 4000      # ~1k tokens of README context per repo
@@ -172,12 +177,10 @@ def fetch_readme(session: requests.Session, full_name: str,
     except requests.RequestException:
         return None
 
-    if resp.status_code == 403 and "X-GitHub-SSO" in resp.headers:
-        # The organisation blocks our token, but anyone can read a public repo without one.
+    if github_public.refuses_token(resp):
         try:
-            # The empty auth stops requests adding a login saved in ~/.netrc.
-            resp = requests.get(url, headers=headers, auth=lambda request: request, timeout=30)
-        except requests.RequestException:
+            resp = github_public.get(url, headers=headers)
+        except (requests.RequestException, github_public.PublicLimitReached):
             return None
         if resp.status_code == 404:  # No README, or the repo is private now.
             return None
