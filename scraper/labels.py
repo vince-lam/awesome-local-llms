@@ -408,6 +408,7 @@ _REPO_COLUMNS = {
     "hidden_reason": "TEXT",
     "labels_version": "TEXT",
     "labelled_at": "TEXT",
+    "tracked_since": "TEXT",  # Not a label; see star_history.py.
 }
 _CANDIDATE_COLUMNS = {"labels": "TEXT"}
 

@@ -31,6 +31,7 @@ CREATE TABLE IF NOT EXISTS repos (
   owner_country    TEXT,                         -- ISO 3166-1 alpha-2 (e.g. "US"), "" = checked/no location, NULL = not yet fetched
   repo_created_at  TEXT,                         -- GitHub repo creation date (YYYY-MM-DD), NULL = not yet fetched
   added_at         TEXT    NOT NULL DEFAULT (date('now')),
+  tracked_since    TEXT,                         -- first day we counted stars ourselves; earlier snapshots are estimates (star_history.py), NULL = not rebuilt
 
   -- Denormalized latest-snapshot cache. Maintained by scraper/update_stats.py
   -- (refresh_denormalized_columns) after each daily snapshot write. The website
